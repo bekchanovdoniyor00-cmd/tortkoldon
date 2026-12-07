@@ -15,33 +15,18 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="daily_finished_stock"><input type="hidden" name="operation_token" value="{{ daily_token }}">
 <p class="wide" style="margin:0">Har kuni sanalgan tayyor mahsulotni kiriting. Ishlab chiqarish/qoplash orqali kiritilgan mahsulotni qayta kiritmang.</p>
 <label>Sana <input type="date" name="date" value="{{ today }}" max="{{ today }}" required></label>
-<label>Mahsulot <select name="product" id="daily-stock-product" required><option value="">Tanlang</option>{% for product in products %}<option value="{{ product }}">{{ product }}</option>{% endfor %}</select></label>
-<label id="daily-stock-kg-field">Miqdor (kg) <input type="number" name="qty_kg" min="0.01" max="300000" step="0.01" required></label>
-<div id="daily-stock-bag-fields" class="wide panel" style="display:none;margin:0">
-<h3 style="margin-top:0">Qoplangan tayyor mahsulot</h3><div class="form-grid">
-<label>25 kg qop soni <input type="number" name="bag_25_count" min="0" max="12000" step="1" value="0" disabled></label>
-<label>50 kg qop soni <input type="number" name="bag_50_count" min="0" max="12000" step="1" value="0" disabled></label>
-<p class="wide" style="margin:0">Jami: <output id="daily-stock-total" aria-live="polite">0</output> kg</p>
-</div></div>
+<input type="hidden" name="batch" value="1">
+<div class="wide table-wrap" style="width:100%"><table id="daily-stock-batch" style="min-width:480px;width:100%"><thead><tr><th>{{ t('common.product') }}</th><th>25 kg {{ 'қоп' if ui_language == 'uz-Cyrl' else 'qop' }}</th><th>50 kg {{ 'қоп' if ui_language == 'uz-Cyrl' else 'qop' }}</th><th>kg</th></tr></thead><tbody>
+{% for product in products %}{% set i=loop.index0 %}<tr data-daily-row><td>{{ product }}</td>
+{% if product in opening_bagged_products %}
+<td><input aria-label="{{ product }} 25 kg" type="number" name="bag_25_count_{{ i }}" min="0" max="12000" step="1" placeholder="0" data-bag25 style="width:100%;min-width:65px"></td>
+<td><input aria-label="{{ product }} 50 kg" type="number" name="bag_50_count_{{ i }}" min="0" max="12000" step="1" placeholder="0" data-bag50 style="width:100%;min-width:65px"></td><td><output data-row-total>0</output></td>
+{% else %}<td>—</td><td>—</td><td><input aria-label="{{ product }} kg" type="number" name="qty_kg_{{ i }}" min="0" max="300000" step="0.01" placeholder="0" data-loose style="width:100%;min-width:80px"></td>{% endif %}
+</tr>{% endfor %}</tbody><tfoot><tr><th colspan="3">{{ 'Жами' if ui_language == 'uz-Cyrl' else 'Jami' }}</th><th><output id="daily-stock-total" aria-live="polite">0</output> kg</th></tr></tfoot></table></div>
+<p class="wide muted">{{ 'Бўш ёки 0 қаторлар сақланмайди. Барча кирим бир марта сақланади.' if ui_language == 'uz-Cyrl' else 'Bo‘sh yoki 0 qatorlar saqlanmaydi. Barcha kirim bir marta saqlanadi.' }}</p>
 <label class="wide">Izoh / sanoq hujjati <input type="text" name="note" maxlength="500" placeholder="Masalan: kunlik ombor sanoq dalolatnomasi №..."></label>
 <div class="wide"><button type="submit">Kunlik kirimni saqlash</button></div>
 </form>
-{% if opening_products %}
-<button type="button" id="toggle-opening-stock" aria-expanded="false" aria-controls="opening-stock-form" style="margin-top:8px">Boshlang‘ich qoldiqni kiritish (alohida)</button>
-<form id="opening-stock-form" method="post" class="form-grid" style="display:none;margin:16px 0;padding:14px;border:1px solid #dce8df;border-radius:10px">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="opening_product_stock">
-<label>{{ t('common.date') }}<input type="date" name="date" value="{{ today }}" max="{{ today }}" required></label>
-<label>{{ t('warehouse.product_type') }}<select name="product" id="opening-stock-product" required><option value="">{{ t('common.select') }}</option>{% for product in opening_products %}<option value="{{ product }}">{{ product }}</option>{% endfor %}</select></label>
-<label id="opening-stock-kg-field">{{ t('warehouse.quantity_kg') }}<input type="number" name="qty_kg" min="0.01" step="0.01" required></label>
-<div id="opening-stock-bag-fields" class="wide panel" style="display:none;margin:0"><h3>{{ t('warehouse.opening_bag_stock') }}</h3><div class="form-grid">
-<label>25 kg <input type="number" name="bag_25_count" min="0" step="1" value="0"></label>
-<label>50 kg <input type="number" name="bag_50_count" min="0" step="1" value="0"></label>
-<p class="wide">Jami: <output id="opening-stock-total-kg">0</output> kg</p>
-</div></div>
-<label class="wide">{{ t('common.note') }}<input type="text" name="note" maxlength="500"></label>
-<div class="wide"><button type="submit">{{ t('common.confirm') }}</button></div>
-</form>
-{% endif %}
 {% endif %}
 <div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>{{ t('common.product') }}</th><th>{{ t('warehouse.stock_kg') }}</th><th>{{ t('warehouse.bag_25') }}</th><th>{{ t('warehouse.bag_50') }}</th></tr></thead><tbody>{% for name, qty in stocks.items() %}<tr><td>{{ name }}</td><td>{{ '%.2f'|format(qty) }}</td><td>{{ bagged_stocks[name][25] if name in bagged_stocks else '—' }}</td><td>{{ bagged_stocks[name][50] if name in bagged_stocks else '—' }}</td></tr>{% endfor %}</tbody></table></div>
 <p class="muted">{{ t('sales.stock_note') }}</p>
@@ -63,7 +48,6 @@
 </form>
 {% endif %}
 </section>
-<section class="panel"><h2>{{ t('warehouse.opening_stock') }}</h2><div class="table-wrap"><table><thead><tr><th>{{ t('common.date') }}</th><th>{{ t('common.product') }}</th><th>{{ t('warehouse.quantity_kg') }}</th><th>{{ t('common.note') }}</th><th>{{ t('common.user') }}</th></tr></thead><tbody>{% for row in stock_openings %}<tr><td>{{ row.stock_date|business_date }}</td><td>{{ row.product }}</td><td>{{ '%.2f'|format(row.qty_kg) }}</td><td>{% if row.opening_bags %}{{ t('warehouse.bag_25') }} × {{ row.bag_25_count }}; {{ t('warehouse.bag_50') }} × {{ row.bag_50_count }}{% if row.note %}<br>{% endif %}{% endif %}{{ row.note or ('—' if not row.opening_bags else '') }}</td><td>{{ row.entered_by_name }}</td></tr>{% else %}<tr><td colspan="5">{{ t('warehouse.no_opening_stock') }}</td></tr>{% endfor %}</tbody></table></div></section>
 <section class="panel"><h2>Kunlik tayyor mahsulot kirimlari</h2>
 <p class="muted">Faqat haqiqiy sanoq bo‘yicha qo‘shilgan mahsulotlar. Ishlab chiqarish (ROP) hisobotlari bilan keyin alohida solishtiriladi.</p>
 <div class="table-wrap"><table><thead><tr><th>Sana</th><th>Mahsulot</th><th>Kirim (kg)</th><th>25 kg qop</th><th>50 kg qop</th><th>Izoh</th><th>Buxgalter</th>{% if current_user.role=='buxgalter' %}<th>Amal</th>{% endif %}</tr></thead><tbody>
@@ -94,18 +78,7 @@ function changeAdjFields(){const b={{ opening_bagged_products|tojson }}.includes
 adjProduct.addEventListener('change',changeAdjFields);changeAdjFields();
 const dailyBtn=document.getElementById('toggle-daily-stock'), dailyForm=document.getElementById('daily-stock-form');
 dailyBtn.addEventListener('click',()=>{const opening=dailyForm.style.display==='none';dailyForm.style.display=opening?'grid':'none';dailyBtn.setAttribute('aria-expanded',String(opening))});
-const dailyProduct=dailyForm.elements.namedItem('product'),dailyKgLabel=document.getElementById('daily-stock-kg-field'),dailyKg=dailyForm.elements.namedItem('qty_kg'),dailyBags=document.getElementById('daily-stock-bag-fields'),daily25=dailyForm.elements.namedItem('bag_25_count'),daily50=dailyForm.elements.namedItem('bag_50_count'),dailyTotal=document.getElementById('daily-stock-total');
-const baggedProducts={{ opening_bagged_products|tojson }};
-function updateDailyFields(){const b=baggedProducts.includes(dailyProduct.value);dailyKgLabel.style.display=b?'none':'block';dailyKg.required=!b;dailyKg.disabled=b;dailyBags.style.display=b?'block':'none';daily25.disabled=!b;daily50.disabled=!b;}
-function updateDailyTotal(){dailyTotal.value=(25*Number(daily25.value||0)+50*Number(daily50.value||0)).toLocaleString('uz-UZ');}
-dailyProduct.addEventListener('change',updateDailyFields);daily25.addEventListener('input',updateDailyTotal);daily50.addEventListener('input',updateDailyTotal);updateDailyFields();updateDailyTotal();
-{% if opening_products %}
-const openingToggle=document.getElementById('toggle-opening-stock'),openingForm=document.getElementById('opening-stock-form');
-openingToggle.addEventListener('click',()=>{const open=openingForm.style.display==='none';openingForm.style.display=open?'grid':'none';openingToggle.setAttribute('aria-expanded',String(open))});
-const openingProduct=document.getElementById('opening-stock-product'),openingKgField=document.getElementById('opening-stock-kg-field'),openingKgInput=openingKgField.querySelector('input'),openingBagFields=document.getElementById('opening-stock-bag-fields'),openingBag25=openingForm.elements.namedItem('bag_25_count'),openingBag50=openingForm.elements.namedItem('bag_50_count'),openingTotal=document.getElementById('opening-stock-total-kg');
-function updateOpeningStockFields(){const bagged=baggedProducts.includes(openingProduct.value);openingKgField.style.display=bagged?'none':'block';openingKgInput.required=!bagged;openingKgInput.disabled=bagged;openingBagFields.style.display=bagged?'block':'none';openingBag25.disabled=!bagged;openingBag50.disabled=!bagged}
-function updateOpeningStockTotal(){openingTotal.value=(25*Number(openingBag25.value||0)+50*Number(openingBag50.value||0)).toLocaleString('uz-UZ')}
-openingProduct.addEventListener('change',updateOpeningStockFields);openingBag25.addEventListener('input',updateOpeningStockTotal);openingBag50.addEventListener('input',updateOpeningStockTotal);updateOpeningStockFields();updateOpeningStockTotal();
-{% endif %}
+function updateBatchTotal(){let total=0;for(const row of dailyForm.querySelectorAll('[data-daily-row]')){const a=row.querySelector('[data-bag25]'),b=row.querySelector('[data-bag50]'),loose=row.querySelector('[data-loose]'),output=row.querySelector('[data-row-total]');const q=loose?Number(loose.value||0):25*Number(a.value||0)+50*Number(b.value||0);if(output)output.value=q.toLocaleString('uz-UZ');total+=q;}document.getElementById('daily-stock-total').value=total.toLocaleString('uz-UZ');}
+dailyForm.addEventListener('input',updateBatchTotal);updateBatchTotal();
 </script>{% endif %}
 {% endblock %}

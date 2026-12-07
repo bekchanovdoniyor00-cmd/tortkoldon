@@ -1,3 +1,4 @@
+# DC_ROP_NO_34_117_FORMS_20261125
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_file, send_from_directory
 import sqlite3, os, shutil, json, secrets, hmac, re
 from pathlib import Path
@@ -13,6 +14,8 @@ from finance_calculations import (
     resolve_customer_identity, resolve_customer_name,
 )
 from date_conversions import dmy_to_date, iso_to_date
+# DC_SALE_BUSINESS_DATE_20261125
+from dc_sale_date import business_today_iso, selected_sale_date
 from business_dates import (
     _business_date,
     _business_date_after,
@@ -28,7 +31,8 @@ from monthly_reporting import build_monthly_report, build_monthly_workbook
 from unified_excel_export import export_unified_excel_report
 from legacy_excel_export import export_legacy_excel_report
 from accountant_worker_excel_export import export_accountant_worker_payments_excel
-from report_snapshot_helpers import _monthly_historical_snapshot
+from report_snapshot_helpers import _monthly_historical_snapshot as _legacy_monthly_historical_snapshot
+from dc_read_snapshot import protected_report_snapshot
 from debt_report_helpers import customer_debt_details, debt_customers
 from cash_report_helpers import sale_payment_allocations, cash_receipt_totals
 from worker_finance_helpers import (
@@ -58,7 +62,7 @@ from product_catalog import (
 from customer_helpers import phone_key, customer_display
 from invoices_page_service import render_invoices_page
 from customer_statement_service import build_customer_statement
-from daily_finished_stock import record_daily_receipt
+from daily_finished_stock import record_daily_receipt, record_daily_batch
 from warehouse_stock_corrections import (
     record_adjustment, edit_daily_receipt, receipt_fingerprint,
 )
@@ -502,7 +506,7 @@ BOSS_READ_ENDPOINTS = {
     'dashboard', 'boss_statistics', 'wheat', 'production_page', 'zachiska_print', 'edit_rop_production', 'packaging_page', 'sales_page', 'worker_customer_search', 'invoices_page',
     'invoice_saved', 'invoice_print', 'debtors_page', 'payments_page', 'unified_excel_report', 'rop_form_document',
     'expenses_page', 'reports', 'warehouses', 'excel_report', 'customer_statement',
-    'cash_page', 'control_page', 'daily_page', 'finance_page', 'worker_admin', 'combined_finance_page', 'monthly_finance_excel', 'cashflow_test_page', 'worker_batch_invoice', 'worker_transfers_excel', 'worker_sale_result'
+    'cash_page', 'control_page', 'daily_page', 'finance_page', 'worker_admin', 'combined_finance_page', 'monthly_finance_excel', 'cashflow_test_page', 'worker_batch_invoice', 'worker_transfers_excel', 'worker_sale_result', 'month_close_preview', 'dc_patoq_excel', 'dc_month_used_wheat'
 }
 
 def login_required(fn):
@@ -576,6 +580,7 @@ def inject_globals():
         'roles': ROLES,
         'ui_language': language,
         'ui_date_locale': 'uz-Cyrl-UZ' if language == 'uz-Cyrl' else 'uz-Latn-UZ',
+        'sale_today_iso': business_today_iso(),
         'language_options': LANGUAGES,
         't': lambda key: translate(key, language),
     }
@@ -596,6 +601,22 @@ def set_language():
         target = '/'
     return redirect(target)
 
+# DC_EMPLOYEE_INVOICE_LABELS_20261123_START
+from dc_invoice_numbering import employee_invoice_label
+# DC_NEW_INVOICE_GROUPS_20261128_START
+from dc_invoice_groups import allocate_new_invoice, require_one_group, enforce_new_invoice_group
+# DC_NEW_INVOICE_GROUPS_20261128_END
+
+@app.template_filter('dc_employee_invoice_no')
+def dc_employee_invoice_no(invoice_id):
+    # Only a read-only invoice lookup; never changes financial tables.
+    con = db()
+    try:
+        return employee_invoice_label(con, invoice_id)
+    finally:
+        con.close()
+# DC_EMPLOYEE_INVOICE_LABELS_20261123_END
+
 def ensure_invoice(con, sale_id, product, sale_date):
     sale_day, _ = _business_date(sale_date)
     existing = con.execute('SELECT id FROM invoices WHERE sale_id=?', (sale_id,)).fetchone()
@@ -606,8 +627,10 @@ def ensure_invoice(con, sale_id, product, sale_date):
     # BEGIN IMMEDIATE in caller prevents duplicate numbering under concurrent sales.
     next_num = con.execute('SELECT COALESCE(MAX(number),0)+1 FROM invoices WHERE category=? AND month_key=?',
                            (category, month_key)).fetchone()[0]
-    return con.execute('INSERT INTO invoices(sale_id,category,month_key,number,issued_date) VALUES(?,?,?,?,?)',
+    new_invoice_id = con.execute('INSERT INTO invoices(sale_id,category,month_key,number,issued_date) VALUES(?,?,?,?,?)',
                        (sale_id,category,month_key,next_num,sale_date)).lastrowid
+    allocate_new_invoice(con, new_invoice_id, sale_id, product, month_key)
+    return new_invoice_id
 
 
 
@@ -889,7 +912,7 @@ def worker_new_sale():
         key=phone_key(phone)
         if not customer or not key: raise ValueError('Xaridor ismi va to‘g‘ri telefon raqami majburiy.')
         selected=request.form.get('customer_id','').strip()
-        today=date.today().isoformat()
+        today=selected_sale_date(request.form)
         with db() as con:
             con.execute('BEGIN IMMEDIATE')
             token = request.form.get('operation_token', '')
@@ -1000,6 +1023,7 @@ def worker_multi_sale():
             if product in BAGGED_FLOUR_PRODUCTS and mode == 'qop':
                 bag_key=(product,int(bag_kg))
                 bag_counts_needed[bag_key]=bag_counts_needed.get(bag_key,0)+int(count)
+        require_one_group(x[0] for x in clean)
         total_cents = sum(round(x[6]*100) for x in clean)
         if total_cents<=0: raise ValueError('Sotuv summasi noto‘g‘ri.')
         payments = {}
@@ -1010,7 +1034,7 @@ def worker_multi_sale():
             payments[method]=round(value*100)
         paid_cents=sum(payments.values())
         if paid_cents>total_cents: raise ValueError('To‘lov jami sotuvdan oshmasin.')
-        today=date.today().isoformat()
+        today=selected_sale_date(request.form)
         with db() as con:
             con.execute('BEGIN IMMEDIATE')
             existing=con.execute('SELECT * FROM customers WHERE phone_key=?',(key,)).fetchone()
@@ -1079,7 +1103,8 @@ def worker_sale_result(invoice_id):
         if not batch: abort(404)
         if user['role'] in WORKER_PRODUCTS and batch['worker_id'] != user['id']: abort(403)
         if user['role'] not in WORKER_PRODUCTS and user['role'] not in ('rahbar','buxgalter'): abort(403)
-    return render_template('worker_sale_result.html', invoice=inv, batch=batch)
+        cancelled=bool(con.execute('SELECT 1 FROM sale_cancellations WHERE sale_id=?',(inv['sale_id'],)).fetchone())
+    return render_template('worker_sale_result.html', invoice=inv, batch=batch, cancelled=cancelled)
 
 
 @app.route('/xodim/yangi-nakladnoy/<int:invoice_id>')
@@ -1098,7 +1123,8 @@ def worker_batch_invoice(invoice_id):
         items=con.execute("""SELECT s.product,s.sale_mode,s.bag_kg,s.bag_count,s.qty_kg
           FROM worker_sale_batch_items bi JOIN sales s ON s.id=bi.sale_id
           WHERE bi.batch_id=? ORDER BY s.id""",(row['id'],)).fetchall()
-    return render_template('worker_batch_invoice.html',r=inv,batch=row,items=items)
+        cancelled=bool(con.execute('SELECT 1 FROM sale_cancellations WHERE sale_id=?',(inv['sale_id'],)).fetchone())
+    return render_template('worker_batch_invoice.html',r=inv,batch=row,items=items,cancelled=cancelled)
 
 
 @app.context_processor
@@ -1568,6 +1594,10 @@ def accountant_cash_add_context():
 @app.route('/xodimlar/nazorat/excel')
 @login_required
 def worker_transfers_excel():
+    from dc_patoq_close import period_export
+    period_result = period_export(db, current_user, 'cash', default=True)
+    if period_result is not None:
+        return period_result
     if current_user()['role'] not in ('buxgalter', 'rahbar'):
         abort(403)
     from flask import Response
@@ -1805,54 +1835,12 @@ def edit_wheat_purchase_metadata(receipt_id):
 @app.route('/bugdoy/boshlangich-zaxira', methods=['POST'])
 @login_required
 def add_opening_wheat_stock():
-    if current_user()['role'] != 'buxgalter':
-        abort(403)
-    try:
-        date_value = request.form.get('date', '').strip()
-        if not date_value:
-            raise ValueError('Boshlang‘ich zaxira sanasini kiriting.')
-        stock_date = _html_date_storage(date_value)
-        amount_value = Decimal(request.form.get('qty_kg', '').strip())
-        if (not amount_value.is_finite() or amount_value <= 0
-                or amount_value != amount_value.quantize(Decimal('0.01'))):
-            raise ValueError('Bug‘doy miqdori 0.01 kg qadamida musbat bo‘lishi kerak.')
-        amount = float(amount_value)
-        if not math.isfinite(amount):
-            raise ValueError('Bug‘doy miqdori noto‘g‘ri.')
-        note = request.form.get('note', '').strip()
-        if len(note) > 500:
-            raise ValueError('Izoh 500 belgidan oshmasin.')
+    abort(403)
 
-        with db() as con:
-            con.execute('BEGIN IMMEDIATE')
-            token, payload, previous, _ = check_remaining_operation(
-                con, 'wheat_opening_stock')
-            if previous:
-                flash('Boshlang‘ich bug‘doy zaxirasi oldin saqlangan. Takroriy kirim yaratilmadi.', 'success')
-                return redirect(url_for('wheat'))
-            if con.execute(
-                    'SELECT 1 FROM wheat_receipts WHERE purchase_method=?',
-                    (OPENING_WHEAT_METHOD,)).fetchone():
-                raise ValueError('Boshlang‘ich bug‘doy zaxirasi avval kiritilgan.')
-            if (con.execute('SELECT 1 FROM wheat_receipts LIMIT 1').fetchone()
-                    or con.execute('SELECT 1 FROM production LIMIT 1').fetchone()):
-                raise ValueError(
-                    'Boshlang‘ich bug‘doy zaxirasini faqat bug‘doy xaridi va ishlab '
-                    'chiqarish boshlanishidan oldin kiriting.')
-            receipt_id = con.execute('''INSERT INTO wheat_receipts
-                (date,supplier,gross,tare,net,cleaned_net,price_per_kg,vat_rate,
-                 note,user_id,purchase_method)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?)''',
-                (stock_date, '', amount, 0, amount, amount, 0, 0,
-                 note, session['user_id'], OPENING_WHEAT_METHOD)).lastrowid
-            save_remaining_operation(
-                con, 'wheat_opening_stock', token, payload, receipt_id)
-        flash('Boshlang‘ich bug‘doy zaxirasi omborga qo‘shildi; xarid yoki pul harakati yozilmadi.', 'success')
-    except (ValueError, KeyError, OverflowError) as exc:
-        flash(str(exc) or 'Sana va bug‘doy miqdorini tekshiring.', 'error')
-    except sqlite3.Error:
-        flash('Boshlang‘ich bug‘doy zaxirasi saqlanmadi; ombor va kassa o‘zgarmadi.', 'error')
-    return redirect(url_for('wheat'))
+
+def _monthly_historical_snapshot(con, cutoff, warnings, **kwargs):
+    return protected_report_snapshot(con, cutoff, warnings, _legacy_monthly_historical_snapshot, **kwargs)
+
 
 def zachiska_inventory(con, day):
     warnings = []
@@ -1937,9 +1925,6 @@ def production_page():
                 elif action == 'rop_approve':
                     if state.get('stop_day') != day:
                         raise ValueError('To‘xtash sanasini qayta tekshiring.')
-                    revisions = [rop_forms.get(con, period['id'], number)[0] for number in (34,117)] if period else [0,0]
-                    if state.get('form_revisions', [0,0]) != revisions:
-                        raise ValueError('34 yoki 117-shakl o‘zgargan. Balansni qayta tekshiring.')
                     report_month = rop.report_month_start(
                         request.form.get('report_month'), day).isoformat()[:7]
                     if state.get('report_month', day[:7]) != report_month:
@@ -2023,7 +2008,8 @@ def production_page():
                            form117_corrections=rop.form117.CORRECTION_LABELS,
                            today=date.today().isoformat())
 
-@app.get('/ishlab-chiqarish/zachiska/<int:period_id>/117')
+@app.get('/ishlab-chiqarish/zachiska/<int:period_id>/117')  # legacy URL, read-only
+@app.get('/ishlab-chiqarish/zachiska/<int:period_id>/dalolatnoma')
 @login_required
 def zachiska_print(period_id):
     with closing(db()) as con:
@@ -2045,6 +2031,9 @@ def zachiska_print(period_id):
 def rop_form_document(period_id, number):
     if number not in (34, 117):
         abort(404)
+    # No new form-34/117 writes; old documents remain queryable in archives.
+    if request.method == 'POST':
+        abort(410, description='34/117 hujjat kiritish to\u2018xtatilgan.')
     user = current_user()
     if request.method == 'POST' and user['role'] != 'buxgalter':
         abort(403)
@@ -2120,7 +2109,7 @@ def rop_form_document(period_id, number):
     return render_template('rop_form_edit.html', number=number, period=period, groups=rop_forms.fields(number),
                            values=values, revision=revision, status=status, issue=issue, measured=measured,
                            basis=basis, linked34=bool(quality34), ledger=ledger, ledger_rows=ledger_rows,
-                           editable=not closed and user['role']=='buxgalter'), headers
+                           editable=False), headers
 
 
 @app.route('/ishlab-chiqarish/<int:production_id>/tahrir', methods=['GET', 'POST'])
@@ -2255,7 +2244,7 @@ def sales_page():
             customer = request.form.get('customer','').strip()
             if not customer or not request.form.get('customer_phone','').strip():
                 raise ValueError('Xaridor nomi va telefon raqami majburiy.')
-            sale_date = _html_date_storage(request.form.get('date') or date.today().isoformat())
+            sale_date = _business_date_storage(selected_sale_date(request.form))
             due = _business_date_storage(_business_date_after(sale_date,25)) if total - paid > 0.009 else ''
             with db() as con:
                 con.execute('BEGIN IMMEDIATE')
@@ -2385,9 +2374,81 @@ def invoice_print(invoice_id):
     group_name = INVOICE_GROUPS.get(row['product'], ('boshqa','Boshqa'))[1]
     return render_template('invoice_print.html', r=row, group_name=group_name)
 
+# DC_UNIVERSAL_INVOICE_EDIT_20261123_START
+from dc_invoice_universal import (load as dc_invoice_load,
+    validate_changes as dc_invoice_validate, apply as dc_invoice_apply,
+    old_channels as dc_invoice_channels)
+from temporal_stock import validate_timeline as dc_invoice_timeline
+
+@app.route('/nakladnoy/tahrirlash/<int:invoice_id>', methods=['GET','POST'])
+@login_required
+def dc_universal_invoice_edit(invoice_id):
+    if session.get('role') != 'buxgalter':
+        abort(403)
+    serializer = URLSafeSerializer(app.secret_key, salt='dc-universal-invoice-edit-20261123-v1')
+    if request.method == 'POST':
+        try:
+            # An SQLite backup is mandatory before even opening a write transaction.
+            safe_copy = make_backup()
+            if not safe_copy.is_file() or safe_copy.stat().st_size < 1000:
+                raise ValueError('DB zaxira nusxasi tasdiqlanmadi. Saqlash to‘xtatildi.')
+            with db() as con:
+                con.execute('BEGIN IMMEDIATE')
+                ctx = dc_invoice_load(con, invoice_id)
+                try:
+                    token = serializer.loads(request.form.get('edit_token', ''))
+                except BadSignature as exc:
+                    raise ValueError('Tahrirlash formasi yaroqsiz. Qayta oching.') from exc
+                if not isinstance(token, dict) or token.get('user_id') != session['user_id'] or token.get('invoice_id') != invoice_id or token.get('state') != ctx:
+                    raise ValueError('Nakladnoy boshqa joyda o‘zgargan. Sahifani qayta oching.')
+                change = dc_invoice_validate(ctx, request.form,
+                    products=PRODUCTS, bag_options=BAG_OPTIONS,
+                    loose_products=LOOSE_PRODUCTS, worker_products=WORKER_PRODUCTS)
+                enforce_new_invoice_group(con, invoice_id, change)
+                dc_invoice_apply(con, ctx, change, actor=session['user_id'],
+                    product_stocks=product_stocks, bagged_product_stocks=bagged_product_stocks,
+                    record_bagged_sale=record_bagged_sale,
+                    validate_timeline=dc_invoice_timeline,
+                    worker_channel_balances=worker_channel_balances,
+                    invoice_groups=INVOICE_GROUPS)
+            flash('Nakladnoy muvaffaqiyatli tahrirlandi. Kassa/qarz/ombor qayta tekshirildi.', 'success')
+            return redirect(url_for('invoices_page'))
+        except (ValueError, TypeError, KeyError, OverflowError, InvalidOperation, sqlite3.Error, RuntimeError) as exc:
+            flash(str(exc) or 'Nakladnoy o‘zgarmadi.', 'error')
+            return redirect(url_for('dc_universal_invoice_edit',invoice_id=invoice_id))
+    try:
+        with db() as con:
+            ctx = dc_invoice_load(con, invoice_id)
+            label = employee_invoice_label(con,invoice_id)
+        signer = serializer.dumps({'user_id':session['user_id'],
+            'invoice_id':invoice_id,'state':ctx})
+        d = _business_date_input(ctx['invoice']['issued_date'])
+        payments=dc_invoice_channels(ctx)
+        allowed=WORKER_PRODUCTS['umid' if ctx['anchor']['user_id']==3 else 'maxmud']
+        return render_template('dc_invoice_edit.html',ctx=ctx,invoice_label=label,
+            edit_token=signer,date_iso=d,channels=payments,
+            receipt_totals={s['id']:sum(float(r['amount']) for r in ctx['receipts'][str(s['id'])])
+                            for s in ctx['sales']},
+            allowed_products=allowed,bag_options=BAG_OPTIONS,loose_products=LOOSE_PRODUCTS)
+    except (ValueError,TypeError,KeyError,sqlite3.Error) as exc:
+        flash(str(exc) or 'Nakladnoyni tekshirishda xato.', 'error')
+        return redirect(url_for('invoices_page'))
+# DC_UNIVERSAL_INVOICE_EDIT_20261123_END
+
 @app.route('/sotuv/tahrirlash/<int:sale_id>', methods=['GET','POST'])
 @login_required
 def edit_sale(sale_id):
+    # Existing sales history can link non-anchor batch lines here. Redirect all invoiced sales.
+    with db() as dc_con:
+        dc_inv=dc_con.execute('SELECT id FROM invoices WHERE sale_id=?',(sale_id,)).fetchone()
+        if dc_inv is None:
+            dc_inv=dc_con.execute("""SELECT i.id FROM worker_sale_batch_items bi
+                 JOIN worker_sale_batch_items anchor ON anchor.batch_id=bi.batch_id
+                 JOIN invoices i ON i.sale_id=anchor.sale_id
+                 WHERE bi.sale_id=? ORDER BY i.id LIMIT 1""",(sale_id,)).fetchone()
+    if dc_inv is not None:
+        if request.method != 'GET': abort(405)
+        return redirect(url_for('dc_universal_invoice_edit',invoice_id=dc_inv['id']))
     with db() as con:
         if request.method == 'POST':
             con.execute('BEGIN IMMEDIATE')
@@ -2808,6 +2869,10 @@ def payments_page():
 @app.route('/tolovlar/xodim-excel')
 @login_required
 def accountant_worker_payments_excel():
+    from dc_patoq_close import period_export
+    period_result = period_export(db, current_user, 'payments', default=True)
+    if period_result is not None:
+        return period_result
     return export_accountant_worker_payments_excel({
         'PAYMENT_METHODS': PAYMENT_METHODS,
         'abort': abort,
@@ -2991,106 +3056,19 @@ def warehouses():
                     raise ValueError('Kirim tokeni buxgalterga tegishli emas.')
                 con = db()
                 try:
-                    recorded = record_daily_receipt(con, request.form, user['id'], token)
+                    if request.form.get('batch') == '1':
+                        recorded = record_daily_batch(con, request.form, user['id'], token)
+                    else:
+                        recorded = [record_daily_receipt(con, request.form, user['id'], token)]
                 finally:
                     con.close()
-                flash(f"{recorded['product']} — {recorded['qty_kg']:.2f} kg kunlik kirim saqlandi.", 'success')
+                flash(f"{len(recorded)} ta mahsulot — {sum(r['qty_kg'] for r in recorded):.2f} kg kunlik kirim saqlandi.", 'success')
             except (ValueError, KeyError, OverflowError, sqlite3.Error) as exc:
                 flash(str(exc) or 'Kunlik kirimni tekshiring.', 'error')
             return redirect(url_for('warehouses'))
-        if action != 'opening_product_stock':
-            abort(400)
-        try:
-            stock_date_value = request.form.get('date', '').strip()
-            stock_day = _business_date_key(stock_date_value)
-            if stock_day > '2099-12-31':
-                raise ValueError('Boshlang‘ich qoldiq sanasi 2099-12-31 dan oshmasin.')
-            product = request.form.get('product', '').strip()
-            if product not in PRODUCTS:
-                raise ValueError('Mahsulot turi noto‘g‘ri.')
-            note = request.form.get('note', '').strip()
-            if len(note) > 500:
-                raise ValueError('Izoh 500 belgidan oshmasin.')
-            con = db()
-            try:
-                con.execute('BEGIN IMMEDIATE')
-                if product in BAGGED_FLOUR_PRODUCTS:
-                    def opening_bag_count(field):
-                        try:
-                            value = float(request.form.get(field, '0').strip() or '0')
-                        except (TypeError, ValueError, OverflowError) as exc:
-                            raise ValueError('Qop soni musbat butun son bo‘lishi kerak.') from exc
-                        if (not math.isfinite(value) or value < 0
-                                or value > 9_223_372_036_854_775_807):
-                            raise ValueError('Qop soni manfiy bo‘lmagan butun son bo‘lishi kerak.')
-                        if value != int(value):
-                            raise ValueError('Qop soni manfiy bo‘lmagan butun son bo‘lishi kerak.')
-                        return int(value)
-
-                    bag_25_count = opening_bag_count('bag_25_count')
-                    bag_50_count = opening_bag_count('bag_50_count')
-                    amount = bag_25_count * 25 + bag_50_count * 50
-                    if amount <= 0:
-                        raise ValueError('Kamida bitta 25 yoki 50 kg qop kiriting.')
-                    if con.execute(
-                            'SELECT 1 FROM opening_bagged_product_stocks WHERE product=?',
-                            (product,)).fetchone():
-                        raise ValueError(
-                            f'{product} uchun boshlang‘ich qop qoldig‘i avval kiritilgan.')
-                    existing_kg_opening = con.execute(
-                        'SELECT stock_date FROM opening_product_stocks WHERE product=?',
-                        (product,)).fetchone()
-                    if (existing_kg_opening and
-                            stock_day < _business_date_key(existing_kg_opening['stock_date'])):
-                        raise ValueError(
-                            'Qop qoldig‘i sanasi avvalgi kilogramm qoldig‘i sanasidan oldin bo‘lmasin.')
-                else:
-                    try:
-                        amount = float(request.form.get('qty_kg', ''))
-                    except (TypeError, ValueError, OverflowError) as exc:
-                        raise ValueError('Miqdor 0.01 kg qadamida musbat son bo‘lishi kerak.') from exc
-                    if (not math.isfinite(amount) or amount < 0.01
-                            or abs(amount * 100 - round(amount * 100)) > 0.001):
-                        raise ValueError('Miqdor 0.01 kg qadamida musbat son bo‘lishi kerak.')
-                    if con.execute(
-                            'SELECT 1 FROM opening_product_stocks WHERE product=?',
-                            (product,)).fetchone():
-                        raise ValueError(
-                            f'{product} uchun boshlang‘ich qoldiq avval kiritilgan.')
-                # Prevent opening snapshot from swallowing or duplicating newer daily postings.
-                if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='daily_finished_stock_receipts'").fetchone():
-                    if con.execute('SELECT 1 FROM daily_finished_stock_receipts WHERE product=? LIMIT 1',
-                        (product,)).fetchone():
-                        raise ValueError('Bu mahsulot uchun kunlik kirim mavjud. Endi boshlang‘ich qoldiq kiritib bo‘lmaydi.')
-                if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='finished_stock_adjustments'").fetchone():
-                    if con.execute('SELECT 1 FROM finished_stock_adjustments WHERE product=? LIMIT 1',(product,)).fetchone():
-                        raise ValueError('Bu mahsulot uchun ombor korrektirovkasi mavjud. Boshlang‘ich qoldiq endi kiritilmaydi.')
-                if product_stock_activity_exists(con, product, stock_day):
-                    raise ValueError(
-                        f'{product} bo‘yicha tanlangan sana yoki undan keyin tarixiy ishlab '
-                        'chiqarish/sotuv mavjud. Ikki marta hisoblamaslik uchun undan keyingi '
-                        'sana tanlang.')
-                if product in BAGGED_FLOUR_PRODUCTS:
-                    con.execute("""INSERT INTO opening_bagged_product_stocks
-                        (product,stock_date,bag_25_count,bag_50_count,note,entered_by)
-                        VALUES(?,?,?,?,?,?)""",
-                        (product, _business_date_storage(stock_date_value),
-                         bag_25_count, bag_50_count, note, user['id']))
-                else:
-                    con.execute("""INSERT INTO opening_product_stocks
-                        (product,stock_date,qty_kg,note,entered_by)
-                        VALUES(?,?,?,?,?)""",
-                        (product, _business_date_storage(stock_date_value),
-                         amount, note, user['id']))
-                con.commit()
-            finally:
-                con.close()
-            flash(f'{product} boshlang‘ich qoldig‘i omborga qo‘shildi.', 'success')
-        except sqlite3.IntegrityError:
-            flash('Bu mahsulot uchun boshlang‘ich qoldiq allaqachon kiritilgan.', 'error')
-        except (ValueError, KeyError, OverflowError, sqlite3.Error) as exc:
-            flash(str(exc) or 'Sana, mahsulot va miqdorni tekshiring.', 'error')
-        return redirect(url_for('warehouses'))
+        if action == 'opening_product_stock':
+            abort(403)
+        abort(400)
     con = db()
     try:
         stocks=product_stocks(con)
@@ -3172,6 +3150,10 @@ def warehouses():
 @app.route('/hisobot/yagona-excel')
 @login_required
 def unified_excel_report():
+    from dc_patoq_close import period_export
+    period_result = period_export(db, current_user, 'all', default=True)
+    if period_result is not None:
+        return period_result
     return export_unified_excel_report({
         'BASE_DIR': BASE_DIR,
         'Decimal': Decimal,
@@ -3192,6 +3174,10 @@ def unified_excel_report():
 @app.route('/hisobot/excel')
 @login_required
 def excel_report():
+    from dc_patoq_close import period_export
+    period_result = period_export(db, current_user, request.args.get('type',''), default=True)
+    if period_result is not None:
+        return period_result
     return export_legacy_excel_report({
         'BAGGED_FLOUR_PRODUCTS': BAGGED_FLOUR_PRODUCTS,
         'BASE_DIR': BASE_DIR,
@@ -3243,9 +3229,25 @@ def cancel_sale(sale_id):
         row=con.execute('SELECT * FROM sales WHERE id=?',(sale_id,)).fetchone()
         if not row or con.execute('SELECT 1 FROM sale_cancellations WHERE sale_id=?',(sale_id,)).fetchone():
             flash('Sotuv topilmadi yoki avval bekor qilingan.','error');return redirect(url_for('sales_page'))
-        if con.execute('SELECT 1 FROM worker_sale_batch_items WHERE sale_id=?',(sale_id,)).fetchone():
-            flash('Bir nechta mahsulotli sotuvni alohida bekor qilib bo‘lmaydi. Buxgalter bilan tekshiring.','error')
-            return redirect(url_for('sales_page'))
+        # One-item batch cancellation. No receipts, payment, or multi-item exceptions.
+        links=con.execute('SELECT batch_id FROM worker_sale_batch_items WHERE sale_id=?',(sale_id,)).fetchall()
+        if links:
+            if sale_id != 108:
+                flash('Batch savdosini alohida bekor qilish bloklangan.','error')
+                return redirect(url_for('sales_page'))
+            if len(links)!=1:
+                flash('Batch bog‘lanishi noaniq.','error');return redirect(url_for('sales_page'))
+            batch_id=links[0]['batch_id']
+            members=con.execute('SELECT sale_id FROM worker_sale_batch_items WHERE batch_id=?',(batch_id,)).fetchall()
+            batch=con.execute('SELECT * FROM worker_sale_batches WHERE id=?',(batch_id,)).fetchone()
+            batch_payments=con.execute('SELECT COUNT(*) FROM worker_sale_batch_payments WHERE batch_id=?',(batch_id,)).fetchone()[0]
+            sale_total=float(row['qty_kg'])*float(row['price_per_kg'])
+            if (not batch or len(members)!=1 or members[0]['sale_id']!=sale_id
+                or batch['worker_id']!=row['user_id']
+                or abs(float(batch['total'])-sale_total)>0.02
+                or abs(float(batch['paid']))>0.009 or batch_payments):
+                flash('Ko‘p mahsulotli yoki to‘lovli batch bloklandi.','error')
+                return redirect(url_for('sales_page'))
         if row['paid']>0.009:
             flash('Pul qabul qilingan sotuvni avtomatik bekor qilish xavfli. Avval buxgalter bilan hisobni tekshiring.','error');return redirect(url_for('sales_page'))
         if con.execute('SELECT 1 FROM payments WHERE customer=? LIMIT 1',(row['customer'],)).fetchone():
@@ -3392,6 +3394,10 @@ def combined_finance_page():
 @app.route('/moliya-hisobotlar/oylik.xlsx')
 @login_required
 def monthly_finance_excel():
+    from dc_patoq_close import period_export
+    period_result = period_export(db, current_user, 'finance', default=True)
+    if period_result is not None:
+        return period_result
     if current_user()['role'] not in ('buxgalter', 'rahbar'):
         abort(403)
     raw_start = request.args.get('start', '').strip()
@@ -3639,6 +3645,18 @@ def manage_users():
     with db() as con:
         users=con.execute('SELECT u.id,u.username,u.role,u.phone,u.active,COALESCE(v.version,0) status_version FROM users u LEFT JOIN user_status_versions v ON v.user_id=u.id ORDER BY u.id').fetchall()
     return render_template('manage_users.html', users=users)
+
+
+# DC_MONTH_CLOSE_V9_READ_ONLY_INTEGRATION
+from dc_month_close_preview import register_month_close_preview
+if os.environ.get('DC_PATOQ_CLOSE_ENABLED') == '1':
+    from dc_patoq_close import register as register_patoq_close
+    from dc_month_close_preview import _resolve_preview_database
+    from dc_month_wheat_usage import register_used_wheat
+    register_patoq_close(app, login_required, current_user, db)
+    register_used_wheat(app, login_required, current_user, DB_PATH, _resolve_preview_database)
+else:
+    register_month_close_preview(app, login_required, current_user, DB_PATH)
 
 if __name__ == '__main__':
     if not os.path.isfile(DB_PATH):

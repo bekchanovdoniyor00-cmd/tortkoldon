@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% block content %}
+<style>
+.mcwu{max-width:1200px;margin:0 auto;color:#17392c}.mcwu h1{font-size:clamp(22px,3vw,30px);margin:0 0 6px}
+.mcwu .muted{color:#637a6d;font-size:13px}.mcwu .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0}
+.mcwu .card{border:1px solid #dce7df;border-radius:13px;background:#fff;padding:17px}.mcwu .card small{color:#597264;display:block;margin-bottom:8px}.mcwu .card strong{font-size:clamp(18px,2vw,25px);font-variant-numeric:tabular-nums}
+.mcwu .panel{margin:16px 0;padding:18px;border-radius:13px;background:#fff;border:1px solid #dde9e1}.mcwu .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mcwu label{display:grid;gap:7px;font-weight:600;font-size:13px}.mcwu input{width:100%;padding:11px;border:1px solid #cbd9d0;border-radius:8px}
+.mcwu button{padding:11px 20px;background:#06765a;color:white;border:0;border-radius:9px;font-weight:700;cursor:pointer}
+.mcwu .table-wrap{overflow-x:auto}.mcwu table{min-width:650px;width:100%;border-collapse:collapse}.mcwu td,.mcwu th{padding:11px;border-bottom:1px solid #edf0ed;text-align:left;font-size:13px}
+.mcwu .info{background:#fff8e8;border-left:4px solid #cf9e25;padding:13px 16px;border-radius:8px;margin:14px 0}
+@media(max-width:680px){.mcwu .grid,.mcwu .cards{grid-template-columns:1fr}}
+</style>
+<div class="mcwu">
+ <p><a href="{{ url_for('month_close_preview',tab='summary') }}">← {{ 'Ойни ёпиш' if language=='uz-Cyrl' else 'Oyni yopish' }}</a></p>
+ <h1>{{ 'Ишлатилган буғдой журнали' if language=='uz-Cyrl' else 'Ishlatilgan bug‘doy jurnali' }}</h1>
+ <p class="muted">{{ 'Ноябрь 2026 · ойни ҳақиқий ёпиш ҳали блокланган' if language=='uz-Cyrl' else 'Noyabr 2026 · haqiqiy oy yopish hali bloklangan' }}</p>
+ <div class="cards">
+  <div class="card"><small>{{ 'Харид қилинган буғдой' if language=='uz-Cyrl' else 'Xarid qilingan bug‘doy' }}</small><strong>{{ kg(data.purchases_grams) }} kg</strong></div>
+  <div class="card"><small>{{ 'Ҳужжат билан киритилган сарф' if language=='uz-Cyrl' else 'Hujjat bilan kiritilgan sarf' }}</small><strong>{{ kg(data.used_grams) }} kg</strong></div>
+  <div class="card"><small>{{ 'Ҳисобий қолдиқ' if language=='uz-Cyrl' else 'Hisobiy qoldiq' }}</small><strong>{{ kg(data.remaining_grams) }} kg</strong></div>
+ </div>
+ <div class="info">{{ 'Бу фақат харид минус алоҳида киритилган сарф. РОПга ўтказиш ва production.wheat_kg қайта айрилмайди. Бу жисмоний саноқ эмас.' if language=='uz-Cyrl' else 'Bu faqat xarid minus alohida kiritilgan sarf. ROPga o‘tkazish va production.wheat_kg qayta ayirilmaydi. Bu fizik sanoq emas.' }}</div>
+ {% if is_accountant %}
+ <div class="panel">
+  <h2>{{ 'Буғдой сарфини киритиш' if language=='uz-Cyrl' else 'Bug‘doy sarfini kiritish' }}</h2>
+  <form method="post" action="{{ url_for('dc_month_used_wheat') }}" class="grid" autocomplete="off">
+   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+   <input type="hidden" name="operation_token" value="{{ operation_token }}">
+   <label>{{ 'Сарф санаси' if language=='uz-Cyrl' else 'Sarf sanasi' }}<input type="date" name="date" min="2026-11-01" max="{{ current }}" value="{{ current }}" required></label>
+   <label>{{ 'Ишлатилган буғдой (кг)' if language=='uz-Cyrl' else 'Ishlatilgan bug‘doy (kg)' }}<input type="number" min="0.001" step="0.001" name="qty_kg" placeholder="Masalan: 12500.000" required></label>
+   <label>{{ 'Асословчи ҳужжат рақами' if language=='uz-Cyrl' else 'Asoslovchi hujjat raqami' }}<input name="document_ref" minlength="3" maxlength="200" required></label>
+   <label>{{ 'Изоҳ (ихтиёрий)' if language=='uz-Cyrl' else 'Izoh (ixtiyoriy)' }}<input name="note" maxlength="500"></label>
+   <div><button type="submit">{{ 'Сарфни сақлаш' if language=='uz-Cyrl' else 'Sarfni saqlash' }}</button></div>
+  </form>
+  <p class="muted">{{ 'Сақланган ёзув ўзгармас журналга тушади. Хато ёзувни оддий ўчириш йўқ; алоҳида текширув талаб этилади.' if language=='uz-Cyrl' else 'Saqlangan yozuv o‘zgarmas jurnalga tushadi. Xato yozuvni oddiy o‘chirish yo‘q; alohida tekshiruv talab etiladi.' }}</p>
+ </div>
+ {% endif %}
+ <div class="panel"><h2>{{ 'Сарфлар тарихи' if language=='uz-Cyrl' else 'Sarflar tarixi' }} ({{ data.count }})</h2>
+ <div class="table-wrap"><table><thead><tr><th>№</th><th>{{ 'Сана' if language=='uz-Cyrl' else 'Sana' }}</th><th>{{ 'Миқдор (кг)' if language=='uz-Cyrl' else 'Miqdor (kg)' }}</th><th>{{ 'Ҳужжат' if language=='uz-Cyrl' else 'Hujjat' }}</th><th>{{ 'Изоҳ' if language=='uz-Cyrl' else 'Izoh' }}</th></tr></thead><tbody>
+ {% for item in data.rows %}<tr><td>{{ item.id }}</td><td>{{ item.use_date[8:10] }}.{{ item.use_date[5:7] }}.{{ item.use_date[0:4] }}</td><td>{{ kg(item.grams) }}</td><td>{{ item.document_ref }}</td><td>{{ item.note or '—' }}</td></tr>
+ {% else %}<tr><td colspan="5">{{ 'Сарф ёзувлари ҳозирча йўқ' if language=='uz-Cyrl' else 'Hozircha sarf yozuvlari yo‘q' }}</td></tr>{% endfor %}</tbody></table></div>
+ </div>
+</div>
+{% endblock %}

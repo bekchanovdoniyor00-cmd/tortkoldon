@@ -1,0 +1,133 @@
+{% extends 'base.html' %}
+{% block content %}
+<style>
+.mc9{--mc:#065f46;--mcline:#e0e8e2;--mcmuted:#60726b;max-width:1250px;margin:0 auto;color:#133a2b}
+.mc9 *, .mc9 *:before, .mc9 *:after{box-sizing:border-box}
+.mc9-head{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.mc9-title{font-size:clamp(22px,3vw,29px);font-weight:800;line-height:1.2;margin:0 0 6px}
+.mc9-sub{color:var(--mcmuted);font-size:13px}
+.mc9-chip{border:1px solid #c9e4d6;border-radius:99px;padding:8px 12px;background:#ecfdf5;color:#076445;font-size:12px;font-weight:750}
+.mc9-nav{display:flex;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--mcline);margin:0 0 16px}
+.mc9-nav a{color:#49655b;text-decoration:none;padding:11px 8px 12px;font-size:13px;font-weight:700;border-bottom:3px solid transparent}
+.mc9-nav a.active{color:#067453;border-color:#089975}
+.mc9-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+.mc9-card{background:white;border:1px solid var(--mcline);border-radius:11px;padding:16px;min-width:0}
+.mc9-card small{display:block;color:var(--mcmuted);font-size:12px;margin-bottom:7px}
+.mc9-card strong{display:block;color:#12382b;font-size:21px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.mc9-info{border-left:4px solid #ca9a21;background:#fff9eb;border-radius:8px;padding:13px 15px;font-size:13px;line-height:1.65;margin:14px 0}
+.mc9-panel{background:white;border:1px solid var(--mcline);border-radius:12px;padding:16px;margin:15px 0}
+.mc9-panel h2{font-size:17px;margin:0 0 12px}
+.mc9-tablewrap{overflow-x:auto}
+.mc9 table{width:100%;min-width:760px;border-collapse:collapse;font-size:12px}
+.mc9 thead th{background:#f2f7f3;font-weight:750;color:#315b4e;text-align:right;padding:11px 9px;white-space:nowrap}
+.mc9 th:first-child,.mc9 td:first-child{text-align:left}
+.mc9 tbody td{padding:11px 9px;border-bottom:1px solid #edf1ed;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.mc9 tbody tr:hover{background:#f8fbf9}
+.mc9 .good{color:#05834e;font-weight:800}
+.mc9 .warn{color:#a16207;font-weight:800}
+.mc9 .mc9-steps{display:grid;gap:9px;margin:0;padding:0;list-style:none}
+.mc9 .mc9-steps li{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#f8faf9;border:1px solid var(--mcline);border-radius:8px}
+.mc9 .mc9-bullet{color:#9b7705;font-weight:bold}
+.mc9 .mc9-disabled{background:#e9edeb;border:1px solid #d3dcd5;border-radius:9px;padding:11px 18px;color:#687a70;font-weight:700;cursor:not-allowed}
+.mc9 .mc9-meta{font-size:11px;color:#70857b;margin:15px 0}
+@media(max-width:840px){.mc9-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:490px){.mc9-cards{grid-template-columns:1fr}.mc9-panel{padding:12px}}
+</style>
+<div class="mc9">
+ <div class="mc9-head">
+  <div><h1 class="mc9-title">{{ T.title }}</h1><div class="mc9-sub">{{ T.subtitle }} · {{ asof }}</div></div>
+  <div class="mc9-chip">{{ T.readonly }} · {{ T.blocked }}</div>
+ </div>
+ <nav class="mc9-nav" aria-label="Month closing preview">
+ {% for name,txt in [('summary',T.summary),('stocks',T.stocks),('sources',T.sources),('close',T.close)] %}
+  <a href="{{ url_for('month_close_preview',month=month,tab=name) }}" class="{{ 'active' if tab==name else '' }}" {% if tab==name %}aria-current="page"{% endif %}>{{ txt }}</a>
+ {% endfor %}
+  <a href="{{ url_for('dc_month_used_wheat') }}">{{ '?????????? ??????' if language=='uz-Cyrl' else 'Ishlatilgan bug?doy' }}</a>
+ </nav>
+<!-- DC_MONTH_CLOSE_UNIFIED_MENU_20261128_START -->
+<details class="mc9-panel" style="margin:12px 0" open>
+ <summary style="cursor:pointer;font-weight:800">{{ 'Ой якунини бошқариш' if language=='uz-Cyrl' else 'Oy yakunini boshqarish' }}</summary>
+ <p style="margin:12px 0 8px;color:#60726b;font-size:12px">{{ 'Бўлимлар ўчирилмади — ишлаб чиқариш, қоплаш ва назорат шу ердан очилади.' if language=='uz-Cyrl' else 'Bo‘limlar o‘chirilmagan — ishlab chiqarish, qoplash va nazorat shu yerdan ochiladi.' }}</p>
+ <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0">
+  <a href="{{ url_for('production_page') }}" style="padding:9px 12px;border:1px solid #d1e5dc;border-radius:8px;text-decoration:none;font-weight:700">{{ 'Ишлаб чиқариш / РОП' if language=='uz-Cyrl' else 'Ishlab chiqarish / ROP' }}</a>
+  <a href="{{ url_for('packaging_page') }}" style="padding:9px 12px;border:1px solid #d1e5dc;border-radius:8px;text-decoration:none;font-weight:700">{{ 'Ун қоплаш' if language=='uz-Cyrl' else 'Un qoplash' }}</a>
+  <a href="{{ url_for('control_page') }}" style="padding:9px 12px;border:1px solid #d1e5dc;border-radius:8px;text-decoration:none;font-weight:700">{{ 'Қарз ва омбор назорати' if language=='uz-Cyrl' else 'Qarz va ombor nazorati' }}</a>
+  <a href="{{ url_for('dc_month_used_wheat') }}" style="padding:9px 12px;border:1px solid #d1e5dc;border-radius:8px;text-decoration:none;font-weight:700">{{ 'Ишлатилган буғдой' if language=='uz-Cyrl' else 'Ishlatilgan bug‘doy' }}</a>
+ </div>
+ <a href="{{ url_for('month_close_preview', month=month, tab='close') }}" style="display:inline-block;background:#087f61;color:#fff;text-decoration:none;border-radius:8px;padding:10px 14px;font-weight:800">{{ 'Ҳисоблаш ва текшириш (TEST)' if language=='uz-Cyrl' else 'Hisoblash va tekshirish (TEST)' }}</a>
+ <p style="color:#8a5b13;font-size:12px;margin-top:10px">{{ 'Бу фақат ҳисобларни қайта ўқийди. Ҳақиқий ойни ёпиш блокланган.' if language=='uz-Cyrl' else 'Bu faqat hisoblarni qayta o‘qiydi. Haqiqiy oyni yopish bloklangan.' }}</p>
+</details>
+<!-- DC_MONTH_CLOSE_UNIFIED_MENU_20261128_END -->
+ {% if tab=='summary' %}
+ <div class="mc9-cards">
+  <div class="mc9-card"><small>{{ T.total_wheat }}</small><strong>{{ fmtkg(report.wheat_purchase_asof_kg) }} kg</strong></div>
+  <div class="mc9-card"><small>{{ T.purchases }}</small><strong>{{ report.wheat_purchase_asof_count }}</strong></div>
+  <div class="mc9-card"><small>{{ T.products }}</small><strong>{{ report.products|length }}/9</strong></div>
+  <div class="mc9-card"><small>{{ T.total_stock }}</small><strong>{{ stock_total }} kg</strong></div>
+ </div>
+ <div class="mc9-panel">
+  <h2>{{ '?????????? ??????' if language=='uz-Cyrl' else 'Ishlatilgan bug?doy' }}</h2>
+  <div class="mc9-cards" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+   <div class="mc9-card"><small>{{ '???????? ????' if language=='uz-Cyrl' else 'Hujjatli sarf' }} ({{ report.wheat_usage_count }})</small><strong>{{ fmtkg(report.wheat_consumed_kg) }} kg</strong></div>
+   <div class="mc9-card"><small>{{ '??????? ??????' if language=='uz-Cyrl' else 'Hisobiy qoldiq' }}</small><strong>{{ fmtkg(report.wheat_calculated_remaining_kg) }} kg</strong></div>
+  </div>
+  <p><a href="{{ url_for('dc_month_used_wheat') }}">{{ '?????? ??????? ?? ???????? ?????' if language=='uz-Cyrl' else 'Sarfni kiritish va jurnalni ko?rish' }}</a></p>
+  <p style="color:#64776c;font-size:12px">{{ '?? ????? ????? ????. ??? ?? ????? ??????? ???????? ????? ???????????.' if language=='uz-Cyrl' else 'Bu fizik sanoq emas. ROP va ishlab chiqarish yozuvlari qayta ayirilmaydi.' }}</p>
+ </div>
+ {% if not report.wheat_usage_count %}
+ <div class="mc9-info"><strong>{{ T.wheat_note }}</strong><br>{{ T.purchase_unchanged }}</div>
+ {% else %}
+ <div class="mc9-info">{{ '?????? ????? ??????? ???????? ???? ???????; ????? ?? ????? ??????? ???????? ??????????.' if language=='uz-Cyrl' else 'Bug?doy sarfi alohida jurnalda qayd etilgan; xarid va ishlab chiqarish yozuvlari o?zgarmagan.' }}</div>
+ {% endif %}
+ <div class="mc9-panel"><h2>{{ T.stock_note }}</h2>
+   <p class="{{ 'good' if report.all_nine_stock_matched else 'warn' }}">{{ T.not_comparable if not report.asof_vs_live_comparable else (T.stock_pass if report.all_nine_stock_matched else T.stock_check) }}</p>
+   <p>{{ T.old_adjustment }}</p><p>{{ T.sara if report.sara_24nov.exact_once else T.sara_issue }}</p>
+ </div>
+ {% elif tab=='stocks' %}
+ <div class="mc9-info">{{ T.stock_note }}</div>
+ <section class="mc9-panel"><h2>{{ T.stocks }}</h2><div class="mc9-tablewrap"><table><thead><tr>
+  <th>{{ T.product }}</th><th>{{ T.calculated }}</th><th>{{ T.erp }}</th><th>{{ T.diff }}</th><th>{{ T.bags25 }}</th><th>{{ T.bags50 }}</th>
+ </tr></thead><tbody>
+ {% for p in report.products %}
+ <tr><td>{{ product_cyrl.get(p.product,p.product) if language=='uz-Cyrl' else p.product }}</td><td>{{ fmtkg(p.calculated_kg) }}</td><td>{{ fmtkg(p.erp_live_kg) }}</td>
+ <td class="{{ 'good' if p.difference_kg is not none and (p.difference_kg|float)|abs<0.005 else 'warn' }}">{{ fmtkg(p.difference_kg) }}</td>
+ <td>{{ fmtkg(p.bag_stock.bag_25) if p.bag_stock else '—' }}</td><td>{{ fmtkg(p.bag_stock.bag_50) if p.bag_stock else '—' }}</td></tr>
+ {% endfor %}
+ </tbody></table></div></section>
+ {% elif tab=='sources' %}
+ <div class="mc9-info">{{ T.history_note }}</div>
+ <section class="mc9-panel"><h2>{{ T.sources }}</h2><div class="mc9-tablewrap"><table><thead><tr><th>{{ T.product }}</th><th>{{ T.opening }}</th><th>{{ T.production }}</th><th>{{ T.packed }}</th><th>{{ T.daily }}</th><th>{{ T.adjust }}</th><th>{{ T.sales }}</th></tr></thead><tbody>
+ {% for p in report.products %}
+ <tr><td>{{ product_cyrl.get(p.product,p.product) if language=='uz-Cyrl' else p.product }}</td>
+ <td>{{ fmtkg(p.opening_kg) }}</td><td>{{ fmtkg(p.all_production_effective_kg) }}</td><td>{{ fmtkg(p.all_packaging_effective_kg) }}</td>
+ <td>{{ fmtkg(p.all_daily_effective_kg) }}</td><td>{{ fmtkg(p.adjustment_net_kg) }}</td><td>{{ fmtkg(p.active_sales_net_kg) }}</td></tr>
+ {% endfor %}
+ </tbody></table></div></section>
+ {% elif tab=='close' %}
+ <div class="mc9-info"><strong>{{ T.blocked }}</strong><br>{{ T.no_finance }}</div>
+<section class="mc9-panel" id="dc-unified-preclose-summary">
+ <h2>{{ 'Ой якуни — умумий текширув (READ ONLY)' if language=='uz-Cyrl' else 'Oy yakuni — umumiy tekshiruv (READ ONLY)' }}</h2>
+ <div class="mc9-cards">
+  <div class="mc9-card"><small>{{ T.total_wheat }}</small><strong>{{ fmtkg(report.wheat_purchase_asof_kg) }} kg</strong></div>
+  <div class="mc9-card"><small>{{ 'Ҳужжатли ишлатилган буғдой' if language=='uz-Cyrl' else 'Hujjatli ishlatilgan bug‘doy' }}</small><strong>{{ fmtkg(report.wheat_consumed_kg) }} kg</strong></div>
+  <div class="mc9-card"><small>{{ 'Ҳисобий буғдой қолдиғи' if language=='uz-Cyrl' else 'Hisobiy bug‘doy qoldig‘i' }}</small><strong>{{ fmtkg(report.wheat_calculated_remaining_kg) }} kg</strong></div>
+  <div class="mc9-card"><small>{{ '9 маҳсулотнинг ҳисобий қолдиғи' if language=='uz-Cyrl' else '9 mahsulotning hisobiy qoldig‘i' }}</small><strong>{{ stock_total }} kg</strong></div>
+ </div>
+ <p class="{{ 'good' if report.all_nine_stock_matched else 'warn' }}">{{ T.not_comparable if not report.asof_vs_live_comparable else (T.stock_pass if report.all_nine_stock_matched else T.stock_check) }}</p>
+ <div class="mc9-tablewrap"><table><thead><tr>
+  <th>{{ T.product }}</th><th>{{ T.opening }}</th><th>{{ T.production }}</th><th>{{ T.packed }}</th><th>{{ T.daily }}</th><th>{{ T.adjust }}</th><th>{{ T.sales }}</th><th>{{ T.calculated }}</th>
+ </tr></thead><tbody>
+ {% for p in report.products %}
+  <tr><td>{{ product_cyrl.get(p.product,p.product) if language=='uz-Cyrl' else p.product }}</td><td>{{ fmtkg(p.opening_kg) }}</td><td>{{ fmtkg(p.all_production_effective_kg) }}</td><td>{{ fmtkg(p.all_packaging_effective_kg) }}</td><td>{{ fmtkg(p.all_daily_effective_kg) }}</td><td>{{ fmtkg(p.adjustment_net_kg) }}</td><td>{{ fmtkg(p.active_sales_net_kg) }}</td><td>{{ fmtkg(p.calculated_kg) }}</td></tr>
+ {% endfor %}
+ </tbody></table></div>
+ <p><a href="{{ url_for('month_close_preview',month=month,tab='stocks') }}">{{ 'Маҳсулотлар бўйича қолдиқлар' if language=='uz-Cyrl' else 'Mahsulotlar bo‘yicha qoldiqlar' }}</a> · <a href="{{ url_for('month_close_preview',month=month,tab='sources') }}">{{ 'Ишлаб чиқариш, қоплаш, сотув манбалари' if language=='uz-Cyrl' else 'Ishlab chiqarish, qoplash, sotuv manbalari' }}</a></p>
+ <p style="font-size:12px;color:#8a5b13">{{ 'Бу ерда қарз, касса, РОП ёпилиши ва физик саноқнинг барча назоратлари тасдиқланмаган. Ойни ҳақиқий ёпишга РУХСАТ ЙЎҚ.' if language=='uz-Cyrl' else 'Bu yerda qarz, kassa, ROP yopilishi va fizik sanoqning barcha nazoratlari tasdiqlanmagan. Oyni haqiqiy yopishga RUXSAT YO‘Q.' }}</p>
+</section>
+ <section class="mc9-panel"><h2>{{ T.close }}</h2><ul class="mc9-steps">
+ {% for text in [T.step1,T.step2,T.step3,T.step4,T.step5,T.step6] %}<li><span class="mc9-bullet">○</span><span>{{ text }}</span><small style="margin-left:auto;color:#9b7705;white-space:nowrap">{{ T.not_yet }}</small></li>{% endfor %}
+ </ul><div style="margin-top:14px"><button type="button" class="mc9-disabled" disabled aria-disabled="true">{{ T.disabled }}</button></div></section>
+ {% endif %}
+ <p class="mc9-meta">{{ T.v8 }} · {{ T.period }}: {{ month }} · {{ T.asof }}: {{ asof }} · {{ T.month_only }}</p>
+</div>
+{% endblock %}

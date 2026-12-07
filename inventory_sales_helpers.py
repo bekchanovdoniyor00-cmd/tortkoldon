@@ -100,6 +100,9 @@ def product_stocks(con):
         for r in con.execute('SELECT product,SUM(qty_delta_kg) AS qty FROM finished_stock_adjustments GROUP BY product'):
             if r['product'] in made:
                 made[r['product']] += r['qty'] or 0
+    # Retired legacy row is omitted only at exact zero; never conceal nonzero stock.
+    if made.get('Un (eski yozuv)') == 0:
+        made.pop('Un (eski yozuv)')
     return made
 
 def bagged_product_stocks(con):

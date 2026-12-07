@@ -635,6 +635,21 @@ def export_legacy_excel_report(_app_dependencies):
             purchased=con.execute('SELECT COALESCE(SUM(net),0) FROM wheat_receipts').fetchone()[0]
             used=wheat_warehouse_used(con)
             ws.append(['Bug‘doy',purchased-used])
+
+            # DC_EXCEL_RECONCILE_20261128: Keep the legacy ERP/ROP balance
+            # unchanged. The November month-close ledger is a separate model:
+            # it never subtracts ROP transfers or production.wheat_kg twice.
+            from dc_month_wheat_usage import get_accounting
+            nov = get_accounting(con, min(date.today(), date(2026, 11, 30)))
+            nov_buy = nov['purchases_grams'] / 1000
+            nov_used = nov['used_grams'] / 1000
+            nov_left = nov['remaining_grams'] / 1000
+            ws.append(['--- Noyabr 2026, Oyni yopish (TEST) ---', ''])
+            ws.append(['Noyabr: jami haqiqiy xarid (kg)', nov_buy])
+            ws.append(['Noyabr: hujjatli sarf, alohida jurnal (kg)', nov_used])
+            ws.append(['Noyabr: hujjatli sarf modeli hisobiy qoldiq (kg)', nov_left])
+            ws.append(['Noyabr modeli - eski ROP/ombor qoldig‘i farqi (kg)', nov_left-(purchased-used)])
+            ws.append(['IZOH: eski Bug‘doy = ROP asosidagi hisob; TEST = xarid minus hujjatli sarf. Bu fizik sanoq emas.', ''])
             period = latest_period(con)
             measurement = latest_measurement(con, period)
             measurement_label = ('ROP oxirgi hujjatli fizik sanoqi · '

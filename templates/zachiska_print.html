@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>117-shakl asosida zachiska dalolatnomasi loyihasi</title>
+  <title>Zachiska dalolatnomasi loyihasi</title>
   <style>
     @page { size: A4 portrait; margin: 12mm; }
     body { font: 14px Arial, sans-serif; color: #222; background: #eee; margin: 0; }
@@ -25,11 +25,10 @@
 <div class="controls">
   <button type="button" onclick="window.print()">Chop etish (A4)</button>
   <a href="{{ url_for('production_page', stop_day=stop_day if not closed else none, report_month=month if not closed else none) }}">Yagona zachiskaga qaytish</a>
-  <a href="{{ url_for('rop_form_document', period_id=period.id, number=117, output='print') }}">Asl 117-shakl jadvali</a>
 </div>
 <main>
   <p class="draft">LOYIHA — AMALIY TASDIQ KUTILMOQDA</p>
-  <h1>117-shakl asosida ishlab chiqarish korpusini zachiska qilish dalolatnomasi</h1>
+  <h1>Ishlab chiqarish korpusini zachiska qilish dalolatnomasi</h1>
   <p>ROP davri № {{ period.id }} · Davr boshi {{ day(period.start_day) }}</p>
   <table>
     <tr><th>Hisobot oyi</th><td>{{ value(month) }}</td></tr>
@@ -63,7 +62,7 @@
     {% for product, quantity in products %}<tr><th>{{ product }}</th><td>{{ kg(quantity) }}</td></tr>{% endfor %}
     <tr><th>Tozalash chiqindisi</th><td>{{ kg(cleaning_waste) }} · {{ value(cleaning_document) }}</td></tr>
     {% if grain_waste is not none %}
-    <tr><th>Shundan donli chiqindi · 34-shakl nakladnoylari</th><td>{{ kg(grain_waste) }}</td></tr>
+    <tr><th>Shundan donli chiqindi · ROP nakladnoylari</th><td>{{ kg(grain_waste) }}</td></tr>
     {% if other_cleaning_waste is not none %}
     <tr><th>Shundan boshqa tozalash chiqindisi</th><td>{{ kg(other_cleaning_waste) }}{% if documents.get('other_cleaning_waste') %} · {{ documents['other_cleaning_waste'] }}{% endif %}</td></tr>
     {% endif %}
@@ -73,19 +72,6 @@
     <tr><th>{{ label }} · zachiskada qayd etilgan {{ 'asoslangan farq' if key == 'production' else 'yo‘qotish' }}</th><td>{{ kg(losses.get(key)) }}</td></tr>
     {% endfor %}
   </table>
-  {% if yield_report %}
-  <h2>117-shakl · 75% un tortish bo‘yicha chiqish</h2>
-  <p>Hisob asosi {{ kg(yield_report.cleaned_kg) }} tozalangan bug‘doy. Hujjat {{ yield_report.document }}.</p>
-  <table>
-    <thead><tr><th>Chiqish</th><th>Hisobiy % / kg</th><th>Haqiqiy % / kg</th><th>Me’yordan farq, f.p. / kg</th></tr></thead>
-    <tbody>{% for key, row in yield_report.rows.items() %}
-    <tr><th>{{ yield_labels[key] }}</th><td>{{ '%.3f'|format(row.calculated_pct) }} / {{ '%.3f'|format(row.calculated_kg) }}</td>
-      <td>{{ '%.3f'|format(row.actual_pct) }} / {{ '%.3f'|format(row.actual_kg) }}</td>
-      <td>{{ '%.3f'|format(row.difference_pct) }} / {{ '%.3f'|format(row.difference_kg) }}</td></tr>
-    {% endfor %}</tbody>
-  </table>
-  <p>Foiz bandi hisobiydan haqiqiyni ayirish bilan, kilogramm farqi haqiqiydan hisobiy qiymatni ayirish bilan topiladi.</p>
-  {% endif %}
   <h2>Bunker va qoplash</h2>
   <table>
     {% if not closed %}<tr><th>Kesim sanasidagi hisobiy bunker qoldig‘i</th><td>{{ kg(book_bunker) }}</td></tr>{% endif %}

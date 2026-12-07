@@ -325,7 +325,8 @@ def finished_counts(stocks, bags):
                                'kg': round(stock - sizes[25] * 25 - sizes[50] * 50, 3)}
         else:
             counts[product] = {'kg': stock}
-    counts['Un (eski yozuv)'] = {'kg': round(stocks.get('Un (eski yozuv)', 0), 3)}
+    if 'Un (eski yozuv)' in stocks and stocks['Un (eski yozuv)'] != 0:
+        counts['Un (eski yozuv)'] = {'kg': round(stocks['Un (eski yozuv)'], 3)}
     return counts
 
 
@@ -369,19 +370,10 @@ def approve(con, period, day, form, expected, user_id, *, report_month):
     if measurement['movement_state'] != movement_state(con, period):
         raise ValueError('Sanoqdan keyin davr harakatlari o‘zgardi. Bo‘shlik sanoqini qayta tasdiqlang.')
     waste = grain_waste_summary(con, period['id'], day)
-    doc34, doc117, yield_report = rop_forms.closing_values(
-        con, period, day, totals['cleaned'], waste['kg'], report_month)
-    if doc34:
-        if any(amount(form.get(key) or '0', 'Tozalash chiqindisi')
-               for key in ('cleaning_waste', 'other_cleaning_waste')):
-            raise ValueError('34-shakldagi chiqindini qo‘lda takror kiritmang.')
-        clean_total, _, _ = rop_forms.cleaning(doc34)
-        adjustments, adjustment_documents = documented_adjustments(form, clean_total)
-        adjustment_documents['cleaning_waste'] = doc34['document']
-    else:
-        adjustments, adjustment_documents = documented_adjustments(form, waste['kg'])
-    if not doc117:
-        yield_report = form117.from_form(form, totals['cleaned'])
+    # 34/117 are retired from active ROP closing. Historic rows are preserved.
+    # Ledger waste and documented signed reconciliations remain mandatory.
+    adjustments, adjustment_documents = documented_adjustments(form, waste['kg'])
+    yield_report = None
     physical_bunker = amount(form.get('bunker_kg'), 'Haqiqiy bunker qoldig‘i')
     declared = {key: (form117.signed_amount if key == 'production' else amount)(
         form.get(f'loss_{key}') or '0', f'{label} farqi') for key, label in LOSS_FIELDS.items()}

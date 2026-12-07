@@ -69,9 +69,8 @@
 {% if session.get('role')=='rahbar' %}
 <a class="{{ 'active' if request.endpoint=='boss_statistics' else '' }}" href="{{ url_for('boss_statistics') }}"><i data-lucide="bar-chart-2"></i> <span>{{ t('nav.statistics') }}</span></a>
 <a class="{{ 'active' if request.endpoint=='warehouses' else '' }}" href="{{ url_for('warehouses') }}"><i data-lucide="warehouse"></i> <span>{{ t('nav.warehouses') }}</span></a>
-<a class="{{ 'active' if request.endpoint=='production_page' else '' }}" href="{{ url_for('production_page') }}"><i data-lucide="factory"></i> <span>{{ t('bulk.menu.production') }}</span></a>
-<a class="{{ 'active' if request.endpoint=='packaging_page' else '' }}" href="{{ url_for('packaging_page') }}"><i data-lucide="package"></i> <span>{{ t('bulk.menu.packaging') }}</span></a>
 <a class="{{ 'active' if request.endpoint=='debtors_page' else '' }}" href="{{ url_for('debtors_page') }}"><i data-lucide="users"></i> <span>{{ t('nav.debtors') }}</span></a>
+<a class="{{ 'active' if request.endpoint=='month_close_preview' else '' }}" href="{{ url_for('month_close_preview') }}"><i data-lucide="calendar-check"></i> <span>{{ 'Ойни ёпиш' if ui_language=='uz-Cyrl' else 'Oyni yopish' }}</span></a>
 <a class="{{ 'active' if request.endpoint=='reports' else '' }}" href="{{ url_for('reports') }}"><i data-lucide="line-chart"></i> <span>{{ t('nav.reports') }}</span></a>
 <a href="{{ url_for('excel_report',type='stocks') }}"><i data-lucide="file-spreadsheet"></i> <span>{{ t('nav.warehouse_excel') }}</span></a>
 <a href="{{ url_for('unified_excel_report') }}"><i data-lucide="download"></i> <span>{{ t('nav.unified_excel') }}</span></a>
@@ -79,17 +78,15 @@
 <a class="{{ 'active' if request.endpoint=='dashboard' else '' }}" href="{{ url_for('dashboard') }}"><i data-lucide="layout-dashboard"></i> <span>{{ t('nav.home') }}</span></a>
 <a class="{{ 'active' if request.endpoint=='wheat' else '' }}" href="{{ url_for('wheat') }}"><i data-lucide="wheat"></i> <span>{{ t('nav.wheat') }}</span></a>
 <a class="{{ 'active' if request.endpoint=='warehouses' else '' }}" href="{{ url_for('warehouses') }}"><i data-lucide="warehouse"></i> <span>{{ t('nav.warehouses') }}</span></a>
-<a class="{{ 'active' if request.endpoint=='production_page' else '' }}" href="{{ url_for('production_page') }}"><i data-lucide="factory"></i> <span>{{ t('bulk.menu.production') }}</span></a>
-<a class="{{ 'active' if request.endpoint=='packaging_page' else '' }}" href="{{ url_for('packaging_page') }}"><i data-lucide="package"></i> <span>{{ t('bulk.menu.packaging') }}</span></a>
 <a class="{{ 'active' if request.endpoint in ('sales_page','edit_sale') else '' }}" href="{{ url_for('sales_page') }}"><i data-lucide="shopping-cart"></i> <span>{{ t('nav.sales') }}</span></a>
 <a class="{{ 'active' if request.endpoint in ('invoices_page','invoice_print') else '' }}" href="{{ url_for('invoices_page') }}"><i data-lucide="file-text"></i> <span>{{ t('nav.invoices') }}</span></a>
 <a class="{{ 'active' if request.endpoint in ('debtors_page','opening_debt_page') else '' }}" href="{{ url_for('debtors_page') }}"><i data-lucide="users"></i> <span>{{ t('nav.customer_debts') }}</span></a>
 <a class="{{ 'active' if request.endpoint=='payments_page' else '' }}" href="{{ url_for('payments_page') }}"><i data-lucide="wallet"></i> <span>{{ t('nav.payments') }}</span></a>
 <a class="{{ 'active' if request.endpoint=='expenses_page' else '' }}" href="{{ url_for('expenses_page') }}"><i data-lucide="receipt"></i> <span>{{ t('nav.expenses') }}</span></a>
 <a class="{{ 'active' if request.endpoint=='worker_admin' else '' }}" href="{{ url_for('worker_admin') }}"><i data-lucide="coins"></i> <span>{{ t('nav.worker_cash') }}</span></a>
-<a class="{{ 'active' if request.endpoint=='control_page' else '' }}" href="{{ url_for('control_page') }}"><i data-lucide="shield-alert"></i> <span>{{ t('nav.debt_stock_control') }}</span></a>
 <a class="{{ 'active' if request.endpoint=='combined_finance_page' else '' }}" href="{{ url_for('combined_finance_page') }}"><i data-lucide="trending-up"></i> <span>{{ t('nav.finance_reports') }}</span></a>
 {% if session.get('role')=='buxgalter' %}<a class="{{ 'active' if request.endpoint=='backup_page' else '' }}" href="{{ url_for('backup_page') }}"><i data-lucide="hard-drive"></i> <span>{{ t('nav.backup') }}</span></a>{% endif %}
+<a class="{{ 'active' if request.endpoint=='month_close_preview' else '' }}" href="{{ url_for('month_close_preview') }}"><i data-lucide="calendar-check"></i> <span>{{ 'Ойни ёпиш' if ui_language=='uz-Cyrl' else 'Oyni yopish' }}</span></a>
 <a class="{{ 'active' if request.endpoint=='reports' else '' }}" href="{{ url_for('reports') }}"><i data-lucide="pie-chart"></i> <span>{{ t('nav.reports') }}</span></a>
 {% if session.get('role')=='buxgalter' %}<a class="{{ 'active' if request.endpoint=='setup' else '' }}" href="{{ url_for('setup') }}"><i data-lucide="settings"></i> <span>{{ t('nav.settings') }}</span></a>{% endif %}
 {% if session.get('role')=='buxgalter' %}<a class="{{ 'active' if request.endpoint=='manage_users' else '' }}" href="{{ url_for('manage_users') }}"><i data-lucide="user-cog"></i> <span>{{ t('nav.users') }}</span></a>{% endif %}

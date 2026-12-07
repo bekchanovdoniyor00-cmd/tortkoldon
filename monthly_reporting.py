@@ -524,6 +524,23 @@ def build_monthly_report(
     wheat_purchase_total = sum(
         (_money(row.get('net')) * _money(row.get('price_per_kg'))
          for row in wheat_rows), ZERO)
+    # DC_EXCEL_RECONCILE_20261128: November document-backed wheat model.
+    # This is independent from legacy ROP-based wheat_used/closing values.
+    nov_journal_preview = None
+    if (start <= date(2026, 11, 30) and end >= date(2026, 11, 1) and
+            con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                        "AND name='dc_month_wheat_usage'").fetchone()):
+        from dc_month_wheat_usage import get_accounting
+        nov_cutoff = min(end, date(2026, 11, 30))
+        november = get_accounting(con, nov_cutoff)
+        nov_journal_preview = {
+            'asof': nov_cutoff.isoformat(),
+            'purchased_kg': Decimal(november['purchases_grams']) / Decimal(1000),
+            'used_kg': Decimal(november['used_grams']) / Decimal(1000),
+            'remaining_kg': Decimal(november['remaining_grams']) / Decimal(1000),
+            'rows': [r for r in november['rows']
+                     if start <= date.fromisoformat(r['use_date']) <= end],
+        }
     wheat_period_used = sum(
         (_money(row.get('raw_wheat_kg') or row.get('wheat_kg'))
          for row in production_rows if row['id'] not in rop_production_ids), ZERO)
@@ -784,37 +801,7 @@ def build_monthly_report(
                 'note': event.get('details', ''),
             })
 
-    confirmed_wheat_opening = False
-    for row in con.execute(
-            'SELECT date FROM wheat_receipts WHERE purchase_method=?',
-            (OPENING_WHEAT_METHOD,)):
-        try:
-            if parse_date(row['date'])[0] <= start:
-                confirmed_wheat_opening = True
-                break
-        except (TypeError, ValueError, IndexError):
-            continue
-    if not confirmed_wheat_opening:
-        _warn(
-            warnings, 'wheat_opening_balance_unconfirmed',
-            'Bug‘doy uchun alohida fizik boshlang‘ich qoldiq daftari yo‘q; '
-            'qoldiq mavjud bug‘doy kirimlari va ishlab chiqarish sarfidan '
-            'nol boshlang‘ich mezonida hisoblandi.',
-        )
-    recorded_opening_products = {
-        product for dates in opening_dates.values()
-        for product, opening_day in dates.items() if opening_day <= start
-    }
-    missing_opening_products = set((*flour_products, *byproducts)) - recorded_opening_products
-    if missing_opening_products:
-        _warn(
-            warnings, 'unconfirmed_initial_stock',
-            'Quyidagi mahsulotlarda davr boshigacha boshlang‘ich saldo yozuvi '
-            'yo‘q; ular mavjud kirim/chiqimdan nol boshlang‘ich mezonida '
-            'hisoblandi.',
-            products=', '.join(sorted(missing_opening_products)),
-        )
-
+    # Initial-stock entry is retired. Historical rows remain in all calculations.
     for row in wheat_rows:
         matching_payments = [
             payment for payment in all_wheat_payments
@@ -961,6 +948,7 @@ def build_monthly_report(
             'warning_count': len(period_cash['warnings']),
         },
         'wheat': {
+            'nov_journal_preview': nov_journal_preview,
             'opening_kg': wheat_opening,
             'purchased_kg': sum((_money(row.get('net')) for row in wheat_rows), ZERO),
             'opening_stock_added_kg': opening_wheat_added,
@@ -1090,6 +1078,14 @@ def build_monthly_workbook(report):
         ('Pul', 'Ichki transfer chiqimi', report['cash']['flows']['transfers_out'], 'so‘m', 'Korxona pulini kamaytirmaydi'),
         ('Nazorat', 'Ogohlantirishlar soni', len(report['warnings']), 'ta', ''),
     ]
+    # Separate model: do not alter the historic ROP-based production/stock figures.
+    nov = report['wheat'].get('nov_journal_preview')
+    if nov is not None:
+        summary_rows.extend([
+            ('Oyni yopish (TEST)', 'Noyabr xaridi (jurnal modeli)', nov['purchased_kg'], 'kg', 'ROP chegirilmaydi'),
+            ('Oyni yopish (TEST)', 'Noyabr hujjatli sarfi', nov['used_kg'], 'kg', 'Yangi alohida sarf jurnali'),
+            ('Oyni yopish (TEST)', 'Noyabr hisobiy qoldig‘i', nov['remaining_kg'], 'kg', 'Fizik sanoq emas; eski ROP qoldig‘i bilan qo‘shilmaydi'),
+        ])
     for channel in CHANNELS:
         summary_rows.append((
             'Kassa', f"Davr boshida — {CHANNEL_LABELS[channel]}",
@@ -1339,6 +1335,22 @@ def build_monthly_workbook(report):
                 payment['date'], payment['channel'], payment['amount'],
             ))
     _finish_sheet(ws, (14, 13, 25, 16, 14, 17, 18, 23, 26, 16, 20, 20))
+
+    # DC_EXCEL_RECONCILE_20261128: Append a separate period-specific journal.
+    nov = report['wheat'].get('nov_journal_preview')
+    if nov is not None:
+        journal_ws = workbook.create_sheet('Bug‘doy sarfi jurnali')
+        journal_headers = ('Sana', 'Jurnal ID', 'Sarf (kg)', 'Asoslovchi hujjat', 'Izoh', 'Buxgalter ID')
+        _sheet_header(journal_ws, 'Ishlatilgan bug‘doy — hujjatli jurnal', subtitle, journal_headers)
+        for item in nov['rows']:
+            journal_ws.append((
+                item['use_date'], item['id'],
+                Decimal(item['grams']) / Decimal(1000),
+                item['document_ref'], item['note'], item['actor_user_id'],
+            ))
+        journal_ws.append(('Noyabr hisobiy qoldiq (TEST)', '', nov['remaining_kg'],
+                           'Xarid - hujjatli sarf', 'ROP ayirilmagan; fizik sanoq emas', ''))
+        _finish_sheet(journal_ws, (19, 13, 20, 35, 50, 20))
 
     # The first four sheets write variable text through _append_rows, which
     # already stores it as text. The remaining sheets also use direct appends.

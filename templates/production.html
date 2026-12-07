@@ -48,7 +48,7 @@
 </section>
 {% if active %}
 <section class="panel">
-<h2>Зерно отход · 34-shakl nakladnoylari</h2>
+<h2>Donli chiqindi · ROP nakladnoylari</h2>
 <p>Davrdagi donli chiqindi · {{ '%.3f'|format(waste_kg or 0) }} kg. Nakladnoy bo‘lganda qayd etiladi.</p>
 {% macro waste_fields(row=none) %}
 <label>Nakladnoy sanasi <input type="date" name="date" min="{{ period.start_day }}" max="{{ today }}" value="{{ row.day if row else '' }}" required></label>
@@ -107,8 +107,7 @@
 <section class="panel">
 <h2>Yagona zachiska</h2>
 {% if active %}
-<p><a href="{{ url_for('zachiska_print', period_id=period.id, stop_day=stop_day if finished is not none else none, report_month=report_month if finished is not none else none) }}">117-shakl loyihasini ko‘rish va chop etish</a></p>
-<p><a href="{{ url_for('rop_form_document', period_id=period.id, number=34) }}">34-shakl hujjati</a> · <a href="{{ url_for('rop_form_document', period_id=period.id, number=117) }}">117-shakl hujjati</a></p>
+<p><a href="{{ url_for('zachiska_print', period_id=period.id, stop_day=stop_day if finished is not none else none, report_month=report_month if finished is not none else none) }}">Zachiska dalolatnomasini ko‘rish va chop etish</a></p>
 <p>Mahsulot chiqimi · {{ '%.3f'|format(totals.output) }} kg. Ishlab chiqarish tafovuti · {{ '%.3f'|format(totals.production_gap) }} kg. Qoplash tafovuti · {{ '%.3f'|format(totals.packaging_gap) }} kg.</p>
 <form method="get" class="form-grid">
 <label>Hisobot oyi <input type="month" name="report_month" value="{{ report_month or '' }}"></label>
@@ -123,7 +122,7 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <input type="hidden" name="action" value="rop_approve">
 <input type="hidden" name="date" value="{{ stop_day }}">
-<input type="hidden" name="operation_token" value="{{ write_operation_token('rop_approve', period_id=period.id, stop_day=stop_day, report_month=report_month, form_revisions=form_revisions) }}">
+<input type="hidden" name="operation_token" value="{{ write_operation_token('rop_approve', period_id=period.id, stop_day=stop_day, report_month=report_month) }}">
 <input type="hidden" name="report_month" value="{{ report_month }}">
 <div class="form-grid">
 <p class="wide">To‘xtash sanasida ROP bo‘shligi hujjatli 0 kg fizik sanoq bilan qayd etilishi kerak.</p>
@@ -133,9 +132,7 @@
 <label>Haqiqiy bunker qoldig‘i (kg) <input type="number" name="bunker_kg" min="0" step="0.001" required></label>
 <p class="wide">Davr kirim jurnalida yozilgan miqdorni boshqa harakat sifatida takrorlamang. Namlikdan vazn kamayishi musbat, vazn ortishi manfiy kiritiladi. Nol qiymatni hujjatga tayangan holda kiriting.</p>
 {% for key, label in rop_adjustments.items() %}
-{% if key == 'cleaning_waste' and form34_saved %}
-<p>Tozalash chiqindisi 34-shakl jadvalidan olinadi.</p>
-{% elif key == 'cleaning_waste' and waste_kg is not none %}
+{% if key == 'cleaning_waste' and waste_kg is not none %}
 <p>Donli chiqindi · {{ '%.3f'|format(waste_kg) }} kg (ROP nakladnoylaridan)</p>
 <label>Boshqa tozalash chiqindisi (kg) <input type="number" name="other_cleaning_waste" min="0" step="0.001" value="0"></label>
 {% else %}
@@ -143,9 +140,7 @@
 {% endif %}
 {% endfor %}
 <label>ROP harakatlari hujjati <input name="movement_document" maxlength="250" required></label>
-{% if form34_saved %}
-<p>Tozalash chiqindisi hujjati 34-shaklda saqlangan.</p>
-{% elif waste_kg is none %}
+{% if waste_kg is none %}
 <label>Tozalash chiqindisi hujjati <input name="cleaning_document" maxlength="250" required></label>
 {% else %}
 <label>Boshqa tozalash chiqindisi hujjati (miqdor bo‘lsa) <input name="cleaning_document" maxlength="250"></label>
@@ -157,21 +152,7 @@
 {% endfor %}
 <label>Boshqa ROP yo‘qotishi hujjati (miqdor bo‘lsa) <input name="other_loss_document" maxlength="250"></label>
 </div>
-{% if not form117_saved %}
-<details>
-<summary>117-shakl · 75% un tortish bo‘yicha chiqish hisobi</summary>
-<p>Qiymatlar birlamchi hujjatdan olinadi. Hisobni kiritishni boshlasangiz, barcha maydonlarni to‘ldiring. Namlanish manfiy, qurish musbat kg bilan kiritiladi.</p>
-<div class="form-grid">
-{% for key, label in form117_corrections.items() %}
-<label>{{ label }} (%) <input type="number" name="form117_{{ key }}" {% if key != 'f13' %}min="0"{% endif %} step="0.001"></label>
-{% endfor %}
-{% for key, label in form117_outputs.items() %}
-<label>{{ label }} · haqiqiy kg <input type="number" name="form117_{{ key }}" {% if key != 'moisture' %}min="0"{% endif %} step="0.001"></label>
-{% endfor %}
-<label>Hisob va laboratoriya hujjati raqami <input name="form117_document" maxlength="250"></label>
-</div>
-</details>
-{% else %}<p>Chiqish hisobi saqlangan 117-shakldan olinadi.</p>{% endif %}
+
 {% endif %}
 <h3>{{ stop_day|business_date }} · Tayyor ombor</h3>
 <p>Hisobot oyi · {{ report_month }}</p>
@@ -194,8 +175,7 @@
 {% endif %}
 {% for row, result in approved %}
 <details><summary>{{ row.start_day|business_date }} — {{ row.stop_day|business_date }} · Tasdiqladi {{ row.username }}</summary>
-<p><a href="{{ url_for('zachiska_print', period_id=row.id) }}">117-shakl loyihasini ko‘rish va chop etish</a></p>
-<p><a href="{{ url_for('rop_form_document', period_id=row.id, number=34) }}">34-shakl hujjati</a> · <a href="{{ url_for('rop_form_document', period_id=row.id, number=117) }}">117-shakl hujjati</a></p>
+<p><a href="{{ url_for('zachiska_print', period_id=row.id) }}">Zachiska dalolatnomasini ko‘rish va chop etish</a></p>
 <p>Hisobot oyi · {{ result.report_month or row.stop_day[:7] }}. Haqiqiy to‘xtash sanasi · {{ row.stop_day|business_date }}.</p>
 <p>ROP boshida {{ result.opening }} kg · kirim {{ result.received }} kg · tozalangan {{ result.cleaned }} kg.</p>
 {% if result.documents %}

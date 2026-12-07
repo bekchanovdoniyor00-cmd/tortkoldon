@@ -3,7 +3,8 @@ The Flask route and authorization remain in app.py.
 """
 
 
-def export_unified_excel_report(_app_dependencies):
+def export_unified_excel_report(_app_dependencies, *, patoq=None):
+    # patoq=(existing transaction, open period row). Legacy requests remain unchanged.
     BASE_DIR = _app_dependencies['BASE_DIR']
     Decimal = _app_dependencies['Decimal']
     Path = _app_dependencies['Path']
@@ -20,14 +21,14 @@ def export_unified_excel_report(_app_dependencies):
     sqlite3 = _app_dependencies['sqlite3']
     from io import BytesIO
     from datetime import datetime
-    from flask import send_file
+    if patoq is None: from flask import send_file
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
     from date_sql import mixed_date_to_iso
 
-    start = request.args.get('start', '').strip()
-    end = request.args.get('end', '').strip()
+    start = request.args.get('start', '').strip() if patoq is None else ''
+    end = request.args.get('end', '').strip() if patoq is None else ''
     try:
         start = mixed_date_to_iso(start) if start else ''
         end = mixed_date_to_iso(end) if end else ''
@@ -40,6 +41,28 @@ def export_unified_excel_report(_app_dependencies):
         return mixed_date_to_iso(value)
 
     cutoff = end or date.today().isoformat()
+    membership = {}
+    if patoq is not None:
+        import json
+        connection, period = patoq
+        if not connection.in_transaction or period['status'] != 'OPEN':
+            raise ValueError('PATOQ_EXCEL_TRANSACTION_REQUIRED')
+        for row in connection.execute('SELECT table_name,row_key FROM dc_patoq_bindings WHERE period_id=?',(period['id'],)):
+            if row['table_name'] in ('sales','worker_receipts','payments','opening_debts','opening_debt_receipts'):
+                keys = json.loads(row['row_key'])
+                if len(keys)!=1 or type(keys[0]) is not int:
+                    raise ValueError('PATOQ_EXCEL_BINDING_INVALID')
+                membership.setdefault(row['table_name'],set()).add(keys[0])
+
+    def belongs(table, row):
+        return row['id'] in membership.get(table,set()) if patoq is not None else in_period(row['date'])
+
+    def prior_obligation(item):
+        if patoq is not None:
+            table = 'sales' if item['kind']=='sale' else 'opening_debts'
+            # Opening debts are carried obligations, even in the first patoq.
+            return item['kind']=='opening' or item['id'] not in membership.get(table,set())
+        return bool(start and date_key(item['date']) < start)
 
     def in_period(value):
         key = date_key(value)
@@ -49,6 +72,11 @@ def export_unified_excel_report(_app_dependencies):
         return datetime.strptime(date_key(value), '%Y-%m-%d') if value else None
 
     def period_text():
+        if patoq is not None:
+            from datetime import datetime as dt
+            from zoneinfo import ZoneInfo
+            end_day=period.get('report_closed_at') or dt.now(ZoneInfo('Asia/Tashkent')).date().isoformat()
+            return f"{period['id']}-patoq ({date_value(period['started_at'][:10]).strftime('%d.%m.%Y')} — {date_value(end_day[:10]).strftime('%d.%m.%Y')})"
         if not start and not end:
             return 'Barcha sanalar'
         return f'{date_value(start).strftime("%d.%m.%Y") if start else "Boshlanishi"} — {date_value(end).strftime("%d.%m.%Y") if end else "Bugungi holat"}'
@@ -73,31 +101,45 @@ def export_unified_excel_report(_app_dependencies):
         return 'Qisman to‘langan' if paid > zero else 'Qarzdor'
 
     try:
-        con = db()
+        con = db() if patoq is None else connection
         try:
-            con.execute('BEGIN')
+            if patoq is None: con.execute('BEGIN')
             customer_context = customer_identity_context(con)
             users = {
                 row['id']: ROLES.get(row['role'], row['username'])
                 for row in con.execute('SELECT id,username,role FROM users')
             }
-            all_sales = [dict(row) for row in con.execute("""
-                SELECT s.*, i.number AS invoice_number
+            # DC_EXCEL_RECONCILE_20261128: Group labels are display-only.
+            # Original U/M invoices continue to use the legacy number.
+            group_numbers_available = bool(con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='dc_invoice_group_numbers'").fetchone())
+            group_cols = ("gn.group_code AS dc_group_code, gn.serial AS dc_group_serial"
+                          if group_numbers_available else
+                          "NULL AS dc_group_code, NULL AS dc_group_serial")
+            group_join = ("LEFT JOIN dc_invoice_group_numbers gn ON gn.invoice_id=i.id"
+                          if group_numbers_available else "")
+            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dc_patoq_invoice_numbers'").fetchone() and group_numbers_available:
+                group_join += " LEFT JOIN dc_patoq_invoice_numbers pn ON pn.invoice_id=i.id"
+                group_cols = "COALESCE(pn.group_code,gn.group_code) AS dc_group_code, COALESCE(pn.serial,gn.serial) AS dc_group_serial"
+            all_sales = [dict(row) for row in con.execute(f"""
+                SELECT s.*, i.number AS invoice_number, {group_cols}
                 FROM sales s LEFT JOIN invoices i ON i.sale_id=s.id
+                {group_join}
                 ORDER BY business_date_key(s.date),s.id
             """)]
             cancellation_rows = [dict(row) for row in con.execute(
                 'SELECT sale_id,cancelled_at FROM sale_cancellations')]
             cancelled_at_cutoff = {
                 row['sale_id'] for row in cancellation_rows
-                if not row['cancelled_at']
+                if patoq is not None or not row['cancelled_at']
                 or date_key(str(row['cancelled_at'])[:10]) <= cutoff
             }
             active_period_sales = [
                 row for row in all_sales
-                if row['id'] not in cancelled_at_cutoff and in_period(row['date'])
+                if row['id'] not in cancelled_at_cutoff and belongs('sales', row)
             ]
-            period_sales = [row for row in all_sales if in_period(row['date'])]
+            period_sales = [row for row in all_sales if belongs('sales', row)]
             receipts = [dict(row) for row in con.execute(
                 'SELECT * FROM worker_receipts ORDER BY id')]
             legacy_payments = [dict(row) for row in con.execute(
@@ -151,7 +193,7 @@ def export_unified_excel_report(_app_dependencies):
                 finally:
                     snapshot.close()
 
-            historical = financial_as_of(con, cutoff)
+            historical = financial_as_of(con, cutoff) if patoq is None else calculate_financial_snapshot(con)
             sales_debt_balance = sum(
                 (report_balance(obligation['balance'])
                  for group in historical['customers'].values()
@@ -170,7 +212,7 @@ def export_unified_excel_report(_app_dependencies):
                 (report_balance(obligation['balance'])
                  for group in historical['customers'].values()
                  for obligation in group['obligations']
-                 if start and date_key(obligation['date']) < start),
+                 if prior_obligation(obligation)),
                 zero,
             )
             allocation = {
@@ -186,7 +228,15 @@ def export_unified_excel_report(_app_dependencies):
                 return customer_display(customer_context, name or '', phone or '')
 
             def invoice_label(row):
+                # DC_EXCEL_RECONCILE_20261128: Exact displayed group number.
                 sale_id = f"S-{row['id']}"
+                code = row.get('dc_group_code')
+                serial = row.get('dc_group_serial')
+                if code is not None or serial is not None:
+                    if (code not in ('UU','MK','MM','MQ','MT') or
+                            not isinstance(serial, int) or serial < 1 or serial > 999):
+                        raise ValueError('STOP_INVALID_INVOICE_GROUP_MAPPING')
+                    return f"{sale_id} / № {code}-{serial:03d}"
                 return (
                     f"{sale_id} / № {row['invoice_number']}"
                     if row.get('invoice_number') else sale_id
@@ -198,7 +248,7 @@ def export_unified_excel_report(_app_dependencies):
             sales_by_id = {row['id']: row for row in all_sales}
             for sale in all_sales:
                 paid = amount(sale['paid'])
-                if paid <= zero or not in_period(sale['date']):
+                if paid <= zero or not belongs('sales', sale):
                     continue
                 recipient_id = sale.get('initial_payment_recipient_id') or sale.get('user_id')
                 note = sale.get('note') or ''
@@ -223,7 +273,7 @@ def export_unified_excel_report(_app_dependencies):
                     'note': note, 'kind': 'initial',
                 })
             for row in legacy_payments:
-                if not in_period(row['date']):
+                if not belongs('payments', row):
                     continue
                 card = resolve_customer_name(customer_context, row['customer'])
                 customer_name = card['name'] if card else row['customer']
@@ -242,7 +292,7 @@ def export_unified_excel_report(_app_dependencies):
                     'kind': 'legacy',
                 })
             for receipt in receipts:
-                if not in_period(receipt['date']):
+                if not belongs('worker_receipts', receipt):
                     continue
                 sale = sales_by_id.get(receipt['sale_id'])
                 direct = direct_receipts.get(receipt['id'])
@@ -267,6 +317,22 @@ def export_unified_excel_report(_app_dependencies):
                     'owner': users.get(sale.get('user_id'), 'Aniqlanmagan') if sale else 'Aniqlanmagan',
                     'note': note, 'kind': 'linked',
                 })
+            if patoq is not None:
+                # Existing legacy report omitted the additive opening-debt payment ledger.
+                # Include it as a normal payment event in the same existing columns.
+                opening_debts = {r['id']:dict(r) for r in con.execute('SELECT * FROM opening_debts')}
+                for rec in con.execute('SELECT * FROM opening_debt_receipts ORDER BY id'):
+                    if not belongs('opening_debt_receipts',rec): continue
+                    debt = opening_debts[rec['opening_debt_id']]
+                    name, phone = display_customer(debt['customer'],debt['customer_phone'])
+                    card = resolve_customer_identity(customer_context,debt['customer'],debt['customer_phone'])
+                    events.append({'date':rec['date'],'id':f"Q-T-{rec['id']}",'customer':name,
+                        'sale_id':f"Q-{debt['id']}",'amount':amount(rec['amount']),
+                        'method':payment_method(rec['payment_method']),
+                        'recipient':users.get(rec['receiver_id'],'Aniqlanmagan'),
+                        'owner':users.get(debt['worker_id'],'Aniqlanmagan'),
+                        'note':'Boshlang‘ich qarzga to‘lov','kind':'opening',
+                        'customer_id':card['id'] if card else None})
             events.sort(key=lambda row: (date_key(row['date']), row['kind'], row['id']))
             period_paid = sum((row['amount'] for row in events), zero)
             period_sales_total = sum(
@@ -324,8 +390,8 @@ def export_unified_excel_report(_app_dependencies):
                     'paid': group['received'], 'debt': group['debt'],
                     'prior_debt': sum(
                         (report_balance(item['balance']) for item in group['obligations']
-                         if (start and date_key(item['date']) < start)
-                         or (not start and item['kind'] == 'opening')),
+                         if prior_obligation(item)
+                         or (patoq is None and not start and item['kind'] == 'opening')),
                         zero,
                     ),
                     'last_payment': last_payment,
@@ -350,11 +416,11 @@ def export_unified_excel_report(_app_dependencies):
                     customer_context, sale['customer'], sale['customer_phone'])
                 if not card:
                     continue
-                if key <= cutoff:
+                if patoq is not None or key <= cutoff:
                     previous = last_sale_by_customer.get(card['id'])
                     if previous is None or key > previous[0]:
                         last_sale_by_customer[card['id']] = (key, sale['date'])
-                if in_period(sale['date']):
+                if belongs('sales', sale):
                     period_sales_by_customer[card['id']] = (
                         period_sales_by_customer.get(card['id'], zero)
                         + amount(sale['qty_kg']) * amount(sale['price_per_kg']))
@@ -375,6 +441,8 @@ def export_unified_excel_report(_app_dependencies):
                 elif event['kind'] == 'legacy':
                     card = resolve_customer_name(customer_context, event['customer'])
                     customer_id = card['id'] if card else None
+                elif event['kind'] == 'opening':
+                    customer_id = event['customer_id']
                 if customer_id is not None:
                     period_paid_by_customer[customer_id] = (
                         period_paid_by_customer.get(customer_id, zero) + event['amount'])
@@ -576,7 +644,7 @@ def export_unified_excel_report(_app_dependencies):
                 f"boshlang‘ich qarzlar qoldig‘i: {opening_debt_balance:,.0f} so‘m; "
                 f"umumiy qarz: {historical['totals']['debt']:,.0f} so‘m."
             )
-            if start:
+            if start or patoq is not None:
                 debt_note.value += (
                     f" Davr boshlanishigacha bo‘lgan qoldiq: "
                     f"{prior_period_debt:,.0f} so‘m."
@@ -707,7 +775,7 @@ def export_unified_excel_report(_app_dependencies):
                 'Sotuvlar / eski qarzlar summasi', 'To‘langan jami',
                 'Qolgan qarz', 'Oxirgi to‘lov sanasi', 'Holat',
                 'Bog‘langan sotuv/qarz IDlari',
-                ('Davrdan oldingi qarz qoldig‘i' if start
+                ('Davrdan oldingi qarz qoldig‘i' if start or patoq is not None
                  else 'Boshlang‘ich qarz qoldig‘i'),
             ]
             debt_data = [[
@@ -907,6 +975,7 @@ def export_unified_excel_report(_app_dependencies):
                         destination.writestr(name, data)
             output = BytesIO(embedded.getvalue())
             output.seek(0)
+            if patoq is not None: return output.getvalue()
             return send_file(
                 output, as_attachment=True,
                 download_name='tortkuldon_yagona_hisobot.xlsx',
@@ -914,7 +983,27 @@ def export_unified_excel_report(_app_dependencies):
                 max_age=0,
             )
         finally:
-            con.close()
+            if patoq is None: con.close()
     except ValueError as exc:
+        if patoq is not None: raise
         abort(400, f'Yagona hisobotni yaratib bo‘lmadi: {exc}')
 
+
+
+def build_patoq_unified_excel(con, period, base_dir=None):
+    """Use original five-sheet renderer, on caller's consistent transaction only."""
+    from pathlib import Path
+    from decimal import Decimal
+    from datetime import date
+    import sqlite3
+    from finance_calculations import calculate_financial_snapshot, customer_identity_context, resolve_customer_identity, resolve_customer_name
+    from customer_helpers import customer_display
+    def fail(*args):
+        raise ValueError('PATOQ_UNIFIED_REPORT_FAILED')
+    deps=dict(BASE_DIR=base_dir or Path(__file__).resolve().parent, Decimal=Decimal, Path=Path,
+        ROLES={'rahbar':'Boshliq','buxgalter':'Buxgalter','umid':'Umid','maxmud':'Maxmud','ishchi':'Eski ishchi'},
+        abort=fail, calculate_financial_snapshot=calculate_financial_snapshot,
+        customer_display=customer_display, customer_identity_context=customer_identity_context,
+        date=date, db=None, request=None, resolve_customer_identity=resolve_customer_identity,
+        resolve_customer_name=resolve_customer_name, sqlite3=sqlite3)
+    return export_unified_excel_report(deps,patoq=(con,period))
